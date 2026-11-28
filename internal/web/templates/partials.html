@@ -155,42 +155,62 @@
 </form>
 {{end}}
 
+{{/* Getting started: compact. Done steps are chips, the next step is shown in
+     full, the rest are one line each; optional extras wait until the basics
+     are done. app.js remembers open/closed per app (data-remember). */}}
 {{define "onboarding"}}
 {{with .Data.Onboarding}}
-<details class="card onboarding"{{if not .CoreDone}} open{{end}}>
+<details class="card onboarding" data-remember="onboarding-{{.ProjectID}}"{{if not .CoreDone}} open{{end}}>
   <summary>
-    {{if .CoreDone}}<b>You're set up.</b> <span class="muted">A few optional extras</span>
-    {{else}}<b>Getting started</b> <span class="muted">· {{.Done}} of {{.Of}} done</span>
+    {{if .CoreDone}}{{template "mascot" "cheer"}}<span class="onb-title"><b>You're set up!</b> <span class="muted small">{{if .Extras}}{{.Extras}} optional {{if eq .Extras 1}}extra{{else}}extras{{end}} when you're ready{{else}}Everything is connected{{end}}</span></span>
+    {{else}}{{template "mascot" "wave"}}<span class="onb-title"><b>Getting started</b> <span class="muted small">{{.Done}} of {{.Of}} done</span></span>
       <span class="meter" aria-hidden="true"><span style="width: {{pct .Done .Of}}%"></span></span>{{end}}
+    <i class="ico ico-arrow onb-chevron" aria-hidden="true"></i>
   </summary>
+  {{$core := not .CoreDone}}
+  <div class="onb-done">{{range .Steps}}{{if and .Done (or (not .Optional) (not $core))}}<span class="chip">✓ {{.Title}}</span>{{end}}{{end}}</div>
   <ol class="steps">
-    {{range .Steps}}
-    <li class="{{if .Done}}done{{end}}{{if .Optional}} optional{{end}}">
-      <span class="check" aria-hidden="true">{{if .Done}}✓{{end}}</span>
+    {{range .Steps}}{{if and (not .Done) (eq .Optional (not $core))}}
+    {{if .Next}}
+    <li class="next">
+      <span class="check" aria-hidden="true"></span>
       <div>
-        <b>{{.Title}}</b>{{if .Optional}} <span class="muted small">(optional)</span>{{end}}{{if .Done}} <span class="muted small">· done</span>{{end}}
-        {{if not .Done}}
+        <span class="next-label">Next{{if .Optional}} · optional{{end}}</span>
+        <b>{{.Title}}</b>
         <p class="small">{{.Text}}</p>
         {{with .Code}}<pre class="small">{{.}}</pre>{{end}}
-        {{if .Link}}<p class="small"><a href="{{.Link}}"{{if .External}} target="_blank" rel="noopener"{{end}}>{{.LinkText}} <i class="ico ico-arrow"></i></a></p>{{end}}
-        {{end}}
+        {{if .Link}}<p class="small"><a class="button small-btn" href="{{.Link}}"{{if .External}} target="_blank" rel="noopener"{{end}}>{{.LinkText}} <i class="ico ico-arrow"></i></a></p>{{end}}
       </div>
     </li>
+    {{else}}
+    <li class="later">
+      <span class="check" aria-hidden="true"></span>
+      <span><b>{{.Title}}</b>{{if .Optional}} <span class="muted small">(optional)</span>{{end}}</span>
+      {{if .Link}}<a class="small" href="{{.Link}}"{{if .External}} target="_blank" rel="noopener"{{end}}>{{.LinkText}}</a>{{end}}
+    </li>
     {{end}}
+    {{end}}{{end}}
   </ol>
-  <form method="post" action="/projects/{{.ProjectID}}/onboarding/dismiss" class="small">
-    <input type="hidden" name="csrf" value="{{$.Session.CSRF}}">
-    <button class="link">{{if .CoreDone}}Hide this list{{else}}I know my way around, hide this list{{end}}</button>
-  </form>
+  <div class="onb-foot small">
+    {{if and $core .Extras}}<span class="muted">After that: {{.Extras}} optional {{if eq .Extras 1}}extra{{else}}extras{{end}}, like catching server errors.</span>{{else}}<span></span>{{end}}
+    <form method="post" action="/projects/{{.ProjectID}}/onboarding/dismiss">
+      <input type="hidden" name="csrf" value="{{$.Session.CSRF}}">
+      <button class="link">{{if .CoreDone}}Hide this list{{else}}I know my way around, hide this list{{end}}</button>
+    </form>
+  </div>
 </details>
 {{end}}
 {{end}}
 
+{{/* Page tip: Rivet explains the page in a speech bubble. */}}
 {{define "page_tip"}}
 {{if and .Session (not .Session.TipsHidden)}}{{with tipFor .Title}}
 <div class="tip">
-  <p class="small"><i class="ico ico-help"></i><span><b>What this page shows:</b> {{.}}</span></p>
-  <form method="post" action="/settings/tips"><input type="hidden" name="csrf" value="{{$.Session.CSRF}}"><button class="link small">Hide tips</button></form>
+  <span class="tip-face" aria-hidden="true">{{template "mascot" "face"}}</span>
+  <div class="tip-bubble">
+    <p class="small"><b>What this page shows:</b> {{.}}</p>
+    <form method="post" action="/settings/tips"><input type="hidden" name="csrf" value="{{$.Session.CSRF}}"><button class="link small" title="Hide these notes on every page. You can turn them back on from My apps.">Hide tips</button></form>
+  </div>
 </div>
 {{end}}{{end}}
 {{end}}
@@ -234,9 +254,9 @@
 {{/* Rivet, the mascot, drawn inline so CSS can move his parts (app.css "Mascot").
      Mode: "wave" (greets, then blinks), "work" (squashes a bug on a bench, for
      busy states), "cheer" (hops, for good news) or "oops" (scratches his head
-     by a bent hammer, for failures). Decorative: aria-hidden.
+     by a bent hammer, for failures); "face" is just his head (tip avatar). Decorative: aria-hidden.
      Same drawing as static/mascot.svg, which the emails use as mascot.png. */}}
-{{define "mascot"}}<svg class="mascot-svg m-{{.}}" height="120" style="max-width:100%" viewBox="{{if eq . "work"}}-50 0 270 280{{else}}0 0 220 280{{end}}" aria-hidden="true" focusable="false">
+{{define "mascot"}}<svg class="mascot-svg m-{{.}}" height="120" style="max-width:100%" viewBox="{{if eq . "work"}}-50 0 270 280{{else if eq . "face"}}60 12 100 100{{else}}0 0 220 280{{end}}" aria-hidden="true" focusable="false">
   <ellipse class="m-shadow" cx="110" cy="268" rx="62" ry="8" fill="#000" opacity=".12"/>
   {{if eq . "work"}}<g class="m-bench">
     <rect x="-44" y="172" width="62" height="8" rx="2" fill="#b07f45"/>

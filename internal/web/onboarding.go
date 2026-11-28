@@ -29,6 +29,7 @@ type Step struct {
 	Link, LinkText    string
 	Done, Optional    bool
 	External          bool // Link opens the founder's own site in a new tab
+	Next              bool // the one step shown in full: the first not done (core steps first)
 }
 
 // Onboarding is a project's checklist.
@@ -38,6 +39,7 @@ type Onboarding struct {
 	Done, Of      int // core steps done, of
 	CoreDone      bool
 	ShowOptionals bool
+	Extras        int // optional steps not done yet
 }
 
 // testErrorJS is what a founder runs in the browser console to see an issue
@@ -97,6 +99,18 @@ func (a *App) onboarding(ctx context.Context, p db.GetOrgProjectRow) *Onboarding
 		}
 	}
 	o.CoreDone = o.Done == o.Of
+	next := -1
+	for i, s := range o.Steps {
+		if s.Optional && !s.Done {
+			o.Extras++
+		}
+		if next < 0 && !s.Done && s.Optional == o.CoreDone {
+			next = i
+		}
+	}
+	if next >= 0 {
+		o.Steps[next].Next = true
+	}
 	return o
 }
 

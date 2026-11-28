@@ -183,6 +183,25 @@
     setTimeout(function () { f.hidden = true; }, wait);
   }
 
+  // <details data-remember="key">: keep it open or closed as the person left
+  // it (this browser only; the page's default applies when nothing is saved).
+  function rememberDetails(root) {
+    root.querySelectorAll("details[data-remember]").forEach(function (d) {
+      var key = "fa:" + d.getAttribute("data-remember");
+      try {
+        var v = localStorage.getItem(key);
+        if (v === "open") d.open = true; else if (v === "closed") d.open = false;
+      } catch (e) {}
+      if (d._remember) return;
+      d._remember = true;
+      d.addEventListener("toggle", function () {
+        try { localStorage.setItem(key, d.open ? "open" : "closed"); } catch (e) {}
+      });
+    });
+  }
+  rememberDetails(document);
+  document.addEventListener("htmx:afterSwap", function (e) { rememberDetails(e.detail && e.detail.target || document); });
+
   // Click the mascot on an empty page: he squashes one more bug, "+1" floats up.
   document.addEventListener("click", function (e) {
     var svg = e.target.closest && e.target.closest(".empty .mascot-svg.m-work");

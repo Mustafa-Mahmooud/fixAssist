@@ -686,3 +686,57 @@ table.members { margin-bottom: .75rem; }
   .bonk-pop, #progress::after { animation: none !important; }
   .bonk-pop { display: none; }
 }
+
+/* ---------- Getting started (template "onboarding") ---------- */
+.onboarding { padding: .75rem 1rem; }
+.onboarding > summary { list-style: none; cursor: pointer; gap: .75rem; flex-wrap: nowrap; }
+.onboarding > summary::-webkit-details-marker { display: none; }
+.onboarding > summary .mascot-svg { height: 46px; flex: none; }
+.onboarding .onb-title { display: flex; flex-direction: column; line-height: 1.3; }
+.onboarding .meter { margin-left: auto; }
+.onboarding .onb-chevron { flex: none; margin-left: .25rem; color: var(--muted); transform: rotate(90deg); transition: transform .2s var(--ease); }
+.onboarding:not([open]) .onb-chevron { transform: rotate(0); }
+.onboarding .onb-done { display: flex; flex-wrap: wrap; gap: .35rem; margin: .7rem 0 0; }
+.onboarding .onb-done:empty { display: none; }
+.onboarding .chip {
+  font-size: .8rem; padding: .15rem .6rem; border-radius: 999px;
+  background: var(--ok-soft); color: var(--ok); font-weight: 600;
+}
+.onboarding .steps { margin: .6rem 0 .25rem; }
+.onboarding .steps li { align-items: flex-start; padding: .55rem 0; }
+.onboarding .steps li.next {
+  padding: .8rem .9rem; margin: .15rem 0 .35rem; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  border-radius: var(--radius-sm); background: var(--accent-soft);
+}
+.onboarding .steps li.next + li { border-top: 0; }
+.onboarding .next .check { border-color: var(--accent); box-shadow: inset 0 0 0 4px var(--accent-soft), inset 0 0 0 9px var(--accent); }
+.onboarding .next-label { display: block; font-size: .72rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--accent); margin-bottom: .1rem; }
+.onboarding .small-btn { padding: .4rem .85rem; font-size: .88rem; }
+.onboarding .steps li.later { align-items: center; }
+.onboarding .steps li.later > span:nth-child(2) { flex: 1; }
+.onboarding .steps li.later b { font-weight: 550; }
+.onboarding .steps li.later .check { flex-basis: 1.2rem; height: 1.2rem; }
+.onboarding .onb-foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding-top: .4rem; border-top: 1px solid var(--border); }
+.onboarding .onb-foot form { margin: 0; }
+@media (max-width: 640px) {
+  .onboarding .meter { display: none; }
+}
+
+/* ---------- Page tip: Rivet's speech bubble (template "page_tip") ---------- */
+.tip { display: flex; align-items: flex-start; gap: .7rem; padding: 0; margin: .25rem 0 1rem; border: 0; background: none; }
+.tip-face {
+  flex: none; width: 2.6rem; height: 2.6rem; border-radius: 50%; overflow: hidden;
+  background: var(--gold-soft); border: 2px solid color-mix(in srgb, var(--gold) 45%, transparent);
+}
+.tip-face .mascot-svg { height: 100%; width: 100%; max-height: none; overflow: hidden; }
+.tip-bubble {
+  position: relative; flex: 1; display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;
+  padding: .55rem .9rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+}
+.tip-bubble::before {
+  content: ""; position: absolute; left: -6px; top: .95rem; width: 10px; height: 10px; transform: rotate(45deg);
+  background: var(--surface); border-left: 1px solid var(--border); border-bottom: 1px solid var(--border);
+}
+.tip-bubble p { margin: 0; }
+.tip-bubble form { flex: none; margin: 0; }
+@media (max-width: 640px) { .tip-bubble { flex-direction: column; gap: .25rem; } }
