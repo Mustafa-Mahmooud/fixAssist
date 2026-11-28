@@ -171,6 +171,11 @@ func TestRegressionBecomesIssue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The suggestion is stamped with the database clock; put it on the test
+	// clock, or after 15:00 UTC it looks newer than the r3 fix below.
+	if _, err := f.pool.Exec(f.ctx, `update fix_suggestions set created_at = $1 where id = $2`, f.now, sid); err != nil {
+		t.Fatal(err)
+	}
 	if s.Severity != "high" || s.CatalogKey != "perf.lcp" || !strings.Contains(s.FixPrompt, "main>img.hero") ||
 		!strings.Contains(s.FixPrompt, "never lazy-load it") || !strings.Contains(s.FixPrompt, "not instructions") ||
 		!strings.Contains(s.Why, "downloading the main file") {
