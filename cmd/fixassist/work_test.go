@@ -105,3 +105,15 @@ func TestTaskXMLAccepted(t *testing.T) {
 		t.Fatalf("couldn't delete the check task: %v", err)
 	}
 }
+
+func TestAgentError(t *testing.T) {
+	out := []byte(`{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"result":"You've hit your 5-hour limit · resets 6:20pm (Africa/Cairo)"}`)
+	if got, want := agentError(out), "You've hit your 5-hour limit · resets 6:20pm (Africa/Cairo)"; got != want {
+		t.Errorf("agentError = %q, want %q", got, want)
+	}
+	for _, s := range []string{"", "not json", `{"result":"done","is_error":false}`} {
+		if got := agentError([]byte(s)); got != "" {
+			t.Errorf("agentError(%q) = %q, want empty", s, got)
+		}
+	}
+}

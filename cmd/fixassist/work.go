@@ -266,9 +266,27 @@ func (w *worker) agent(ctx context.Context, dir, prompt string) (string, error) 
 		return "", fmt.Errorf("Claude Code didn't finish within %s", agentTimeout)
 	}
 	if err != nil {
+		// Claude Code exits non-zero on errors such as a usage limit but still
+		// prints its JSON answer: show its message, not the raw output.
+		if msg := agentError(out); msg != "" {
+			return "", fmt.Errorf("Claude Code stopped: %s", msg)
+		}
 		return "", fmt.Errorf("Claude Code: %v", err)
 	}
 	return parseAgent(out)
+}
+
+// agentError is the message in a `claude -p --output-format json` error
+// answer, or "" if out isn't one.
+func agentError(out []byte) string {
+	var r struct {
+		Result  string `json:"result"`
+		IsError bool   `json:"is_error"`
+	}
+	if json.Unmarshal(bytes.TrimSpace(out), &r) != nil || !r.IsError {
+		return ""
+	}
+	return clip(strings.TrimSpace(r.Result), 500)
 }
 
 // parseAgent reads `claude -p --output-format json` and the SUMMARY or
@@ -283,6 +301,9 @@ func parseAgent(out []byte) (string, error) {
 		return "", fmt.Errorf("couldn't read Claude Code's answer: %v", err)
 	}
 	if r.IsError {
+		if r.Subtype == "" || r.Subtype == "success" {
+			return "", fmt.Errorf("Claude Code stopped: %s", clip(r.Result, 500))
+		}
 		return "", fmt.Errorf("Claude Code stopped (%s): %s", r.Subtype, clip(r.Result, 500))
 	}
 	ls := lines(r.Result)
