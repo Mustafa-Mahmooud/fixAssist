@@ -5,16 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>{{.Title}} · Fix Assistant</title>
-  <link rel="stylesheet" href="/static/app.css">
-  <script src="/static/htmx.min.js" defer></script>
-  <script src="/static/app.js" defer></script>
+  <link rel="icon" type="image/svg+xml" href="{{asset "logo.svg"}}">
+  <meta name="theme-color" content="#2456b5">
+  <link rel="stylesheet" href="{{asset "app.css"}}">
+  <script src="{{asset "htmx.min.js"}}" defer></script>
+  <script src="{{asset "app.js"}}" defer></script>
 </head>
 <body{{if .Session}} hx-headers='{"X-CSRF-Token": "{{.Session.CSRF}}"}'{{end}}>
 <div id="progress" aria-hidden="true"></div>
 <a class="skip" href="#main">Skip to content</a>
 {{if .Session}}
   <header class="top">
-    <a class="brand" href="/projects"><span class="logo" aria-hidden="true">FA</span><span class="brand-text">Fix Assistant</span></a>
+    <a class="brand" href="/projects"><span class="logo" aria-hidden="true"></span><span class="brand-text">Fix Assistant</span></a>
     <nav><a href="/projects">My apps</a>{{if .Session.Staff}}<a href="/admin">Admin</a>{{end}}</nav>
     <button type="button" id="live-pill" class="live-pill" hidden title="This page updates by itself. Click to update now."><span class="dot"></span><span class="label">Live</span></button>
     <div class="who">
@@ -27,6 +29,7 @@
 {{else}}
   <main id="main" class="narrow">{{template "content" .}}</main>
 {{end}}
+{{if .Session}}<div id="fixer" role="status" aria-live="polite" hidden>{{template "mascot" "work"}}<div><b>Rivet's on it!</b><span class="muted small" data-say></span></div></div>{{end}}
 <footer class="site muted small"><a href="/privacy">Privacy</a></footer>
 </body>
 </html>{{end}}

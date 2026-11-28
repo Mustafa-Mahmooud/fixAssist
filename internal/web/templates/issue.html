@@ -5,6 +5,7 @@
 {{with .Data.Issue}}
 <p class="kind">{{kindName .Kind}} <span class="badge {{.Status}}" title="{{statusHelp .Status}}">{{statusName .Status}}</span>{{if gt .RegressionCount 0}} <span class="badge open">came back {{.RegressionCount}}×</span>{{end}}</p>
 <h1 style="overflow-wrap:anywhere">{{.Title}}</h1>
+{{if eq .Status "fixed"}}<div class="flash good celebrate mascot-inline">{{template "mascot" "cheer"}}<p style="margin:0"><b>Fixed!</b> This hasn't come back since your fix. Rivet is still keeping an eye on it and tells you if it returns.</p></div>{{end}}
 {{with $.Data.Perf}}
 <div class="stats" id="issue-stats" data-live="60">
   <div class="stat"><span class="muted small"><i class="ico ico-speed"></i>{{.Label}} now</span><b data-key="now">{{.Now}}</b><span class="badge {{vitalClass .Rating}}">{{vitalWord .Rating}}</span></div>
@@ -80,7 +81,7 @@
     {{if .ProbablyFixed}}
       <p class="flash good"><b>Probably fixed.</b> It hasn't happened since your new version went live, but there hasn't been enough traffic on this page in {{.LowTrafficDays}} days to be sure. Did it work?</p>
     {{else if .Release}}
-      <p class="muted">Checking automatically on app version <code>{{.Release}}</code>: we mark it fixed when this page has had {{.NeedSessions}} visits and {{.NeedHours}} hours have passed without it happening again.</p>
+      <div class="mascot-inline">{{template "mascot" "work"}}<p class="muted" style="margin:0">Checking automatically on app version <code>{{.Release}}</code>: we mark it fixed when this page has had {{.NeedSessions}} visits and {{.NeedHours}} hours have passed without it happening again.</p></div>
       <div class="grid">
         <div class="stat"><span class="muted small">Visits on the new version</span><b data-key="vs">{{.Sessions}} / {{.NeedSessions}}</b><progress max="100" value="{{.SessionsPct}}"></progress></div>
         <div class="stat"><span class="muted small">Hours since it went live</span><b data-key="vh">{{.Hours}} / {{.NeedHours}}</b><progress max="100" value="{{.HoursPct}}"></progress></div>
@@ -103,7 +104,7 @@
     {{if or (eq $i.Status "explained") (eq $i.Status "open")}}
     <form method="post" action="/projects/{{$p.ID}}/issues/{{$i.ID}}/applied">
       <input type="hidden" name="csrf" value="{{$csrf}}">
-      <button class="secondary" title="Tell us you published the fix, so we start checking">I applied the fix</button>
+      <button class="secondary" title="Tell us you published the fix, so we start checking" data-fixer="Got it! Getting ready to check your new version.">I applied the fix</button>
     </form>
     {{end}}
   </div>
@@ -126,8 +127,8 @@
   {{end}}
 </section>
 {{else}}
-<div class="card empty">
-  <i class="ico ico-spark"></i>
+<div class="card empty swap-busy">
+  <span class="m-idle">{{template "mascot" "wave"}}</span><span class="m-busy">{{template "mascot" "work"}}</span>
   <b>Not explained yet</b>
   Issues are explained automatically once they affect 2 people or happen 3 times. You don't have to wait:
   <form method="post" action="/projects/{{$p.ID}}/issues/{{$i.ID}}/explain" style="margin-top:1rem">
@@ -170,6 +171,7 @@
 <div id="autofix" class="notice" style="margin-top:1rem" data-live="10">
   <h3 style="margin-top:0">Or let Claude Code fix it on its own</h3>
   {{if $af.Open}}{{with $af.Run}}
+    {{if eq .State "claimed"}}<div class="mascot-inline" style="margin-bottom:.5rem">{{template "mascot" "work"}}<span class="muted small">On it: your agent is working on the fix right now. This box updates by itself.</span></div>{{end}}
     <p class="status-line"><span class="dot {{if eq .State "pr_opened" "merge_approved"}}ok{{else}}warn{{end}}"></span><b>{{autofixState .State}}</b>{{if eq .State "pr_opened"}}{{if .AutoMerge}}: it merges once your checks pass.{{else}}: review and merge it on GitHub.{{end}}{{end}}</p>
     {{if .PrUrl}}<p><a class="button secondary" href="{{.PrUrl}}" rel="noopener">Review the pull request</a></p>{{end}}
     {{if .Summary}}<p class="muted small">What the agent changed: {{code .Summary}}</p>{{end}}
@@ -179,10 +181,10 @@
     {{if not $.Session.StaffView}}
     <div class="row">
       {{if eq .State "pending_approval"}}
-        <form method="post" action="/projects/{{$p.ID}}/issues/{{$i.ID}}/autofix"><input type="hidden" name="csrf" value="{{$csrf}}"><button type="submit" data-busy="Approving…">Auto-fix this</button></form>
+        <form method="post" action="/projects/{{$p.ID}}/issues/{{$i.ID}}/autofix"><input type="hidden" name="csrf" value="{{$csrf}}"><button type="submit" data-busy="Approving…" data-fixer="Sending the job to your agent. It fixes it in a branch on your computer.">Auto-fix this</button></form>
       {{end}}
       {{if eq .State "awaiting_merge_approval"}}
-        <form method="post" action="/projects/{{$p.ID}}/autofix/{{.ID}}/merge" data-confirm="Merge this pull request once checks pass?" data-confirm-text="Read the diff first: the fix was written from error details your app's visitors sent." data-confirm-ok="Approve merge"><input type="hidden" name="csrf" value="{{$csrf}}"><button type="submit" data-busy="Approving…">I've read the diff: merge on green</button></form>
+        <form method="post" action="/projects/{{$p.ID}}/autofix/{{.ID}}/merge" data-confirm="Merge this pull request once checks pass?" data-confirm-text="Read the diff first: the fix was written from error details your app's visitors sent." data-confirm-ok="Approve merge"><input type="hidden" name="csrf" value="{{$csrf}}"><button type="submit" data-busy="Approving…" data-fixer="Merging as soon as your checks pass.">I've read the diff: merge on green</button></form>
       {{end}}
       {{if eq .State "pending_approval" "approved"}}
         <form method="post" action="/projects/{{$p.ID}}/autofix/{{.ID}}/reject"><input type="hidden" name="csrf" value="{{$csrf}}"><button type="submit" class="link danger">Cancel</button></form>
@@ -193,7 +195,7 @@
     {{$failed := false}}
     {{with $af.Run}}{{if eq .State "failed"}}{{$failed = true}}{{end}}
       {{if eq .FailReason "not_in_repo"}}
-      <p class="status-line"><span class="dot bad"></span><b>Auto-fix couldn't find the code behind this error</b></p>
+      <div class="mascot-inline">{{template "mascot" "oops"}}<p class="status-line" style="margin:0"><span class="dot bad"></span><b>Auto-fix couldn't find the code behind this error</b></p></div>
       <p class="muted small">{{.Error}}</p>
       <p class="muted small">Usually one of these:</p>
       <ul class="muted small">
@@ -203,7 +205,9 @@
       </ul>
       <p class="muted small">Push the code or change the branch, then try again. If you know where it is, tell the agent below.</p>
       {{else}}
+      {{if eq .State "merged"}}<div class="mascot-inline">{{template "mascot" "cheer"}}<p class="muted small" style="margin:0"><b>Fixed and merged.</b> Last auto-fix: {{autofixState .State}}{{if .PrUrl}} (<a href="{{.PrUrl}}" rel="noopener">pull request</a>){{end}}.</p></div>{{else if eq .State "failed"}}<div class="mascot-inline">{{template "mascot" "oops"}}<p class="muted small" style="margin:0"><b>That didn't work this time.</b> Last auto-fix: {{autofixState .State}}{{if .PrUrl}} (<a href="{{.PrUrl}}" rel="noopener">pull request</a>){{end}}{{if .Error}}. {{.Error}}{{end}}</p></div>{{else}}
       <p class="muted small">Last auto-fix: {{autofixState .State}}{{if .PrUrl}} (<a href="{{.PrUrl}}" rel="noopener">pull request</a>){{end}}{{if .Error}}. {{.Error}}{{end}}</p>
+      {{end}}
       {{end}}
     {{end}}
     {{if $af.Enabled}}
@@ -216,7 +220,7 @@
           <label for="autofix-hint" class="muted small">Optional. For example: “It's in Controllers/LearningErrors.cs” or “The form is in src/pages/Signup.tsx”.</label>
           <textarea id="autofix-hint" name="hint" rows="3" maxlength="{{$af.MaxHint}}"></textarea>
         </details>
-        <button type="submit" data-busy="Starting…">{{if $failed}}Try again{{else}}Auto-fix this{{end}}</button>
+        <button type="submit" data-busy="Starting…" data-fixer="Sending the job to your agent. It fixes it in a branch on your computer.">{{if $failed}}Try again{{else}}Auto-fix this{{end}}</button>
       </form>
       {{end}}
     {{else}}

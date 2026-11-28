@@ -8,10 +8,15 @@
   --muted: #646a76;
   --border: #e4e6eb;
   --border-strong: #d3d6dd;
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-soft: #eef0ff;
+  /* Brand: cap blue, golden hammer, tool-belt tan. */
+  --accent: #2456b5;
+  --accent-hover: #1c4594;
+  --accent-soft: #eaf1fc;
   --accent-text: #ffffff;
+  --gold: #f5b800;
+  --gold-soft: #fff6d6;
+  --gold-text: #a86f00;
+  --tan: #c9965a;
   --ok: #15803d;
   --ok-soft: #e8f6ee;
   --warn: #b45309;
@@ -37,10 +42,14 @@
     --muted: #9aa0ad;
     --border: #272b33;
     --border-strong: #353a45;
-    --accent: #8b8cff;
-    --accent-hover: #a2a3ff;
-    --accent-soft: #23244a;
-    --accent-text: #0d0e22;
+    --accent: #7fb0f5;
+    --accent-hover: #9cc2f8;
+    --accent-soft: #172741;
+    --accent-text: #0b1628;
+    --gold: #ffcb3d;
+    --gold-soft: #2e2610;
+    --gold-text: #ffcb3d;
+    --tan: #d9ab73;
     --ok: #4ade80;
     --ok-soft: #12291c;
     --warn: #fbbf5a;
@@ -117,10 +126,16 @@ header.top {
 header.top .brand { display: flex; align-items: center; gap: .55rem; font-weight: 700; color: var(--text); letter-spacing: -0.01em; }
 header.top .brand:hover { text-decoration: none; }
 .logo {
-  width: 1.75rem; height: 1.75rem; border-radius: 8px; display: grid; place-items: center;
-  background: var(--accent);
-  color: var(--accent-text); font-size: .8rem; font-weight: 800; box-shadow: var(--shadow-sm);
+  width: 1.85rem; height: 1.85rem; border-radius: 8px; display: inline-block; flex: none; vertical-align: -0.35em;
+  background: url("/static/logo.svg") center / contain no-repeat; box-shadow: var(--shadow-sm);
 }
+h1 .logo { margin-right: .55rem; }
+
+/* Sign-in hero: the mascot waving above the name. */
+.hero { text-align: center; padding: 2.25rem 0 1.25rem; }
+.hero h1 { font-size: 2rem; }
+.hero h1 .gold { color: var(--gold-text); text-shadow: 0 1px 0 color-mix(in srgb, var(--tan) 60%, transparent); }
+.hero p { max-width: 30rem; margin: .4rem auto 0; }
 header.top nav { display: flex; gap: .25rem; flex: 1; }
 header.top nav a { padding: .35rem .7rem; border-radius: 8px; color: var(--muted); font-weight: 550; }
 header.top nav a:hover { color: var(--text); background: var(--neutral-soft); text-decoration: none; }
@@ -151,6 +166,14 @@ button.live-pill:hover { background: color-mix(in srgb, var(--ok) 18%, transpare
   opacity: 0; transition: width .25s var(--ease), opacity .3s;
 }
 body.loading #progress { opacity: 1; width: 75%; transition: width 8s cubic-bezier(.1, .8, .2, 1), opacity .1s; }
+/* A little golden hammer rides the front of the bar, tapping as it goes. */
+#progress { background: linear-gradient(90deg, var(--accent), var(--gold)); }
+#progress::after {
+  content: ""; position: absolute; right: -7px; top: 1px; width: 16px; height: 16px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect x='10.5' y='8' width='3' height='14' rx='1.5' fill='%23c9965a'/%3E%3Crect x='4' y='2' width='16' height='7' rx='2' fill='%23f5b800'/%3E%3C/svg%3E") center / contain no-repeat;
+  transform-origin: 50% 90%; animation: bar-tap .5s ease-in-out infinite;
+}
+@keyframes bar-tap { 0%, 100% { transform: rotate(-35deg); } 50% { transform: rotate(10deg); } }
 
 main { max-width: 1160px; margin: 0 auto; padding: 1.75rem 16px 4rem; }
 main.narrow { max-width: 460px; padding-top: 10vh; }
@@ -547,3 +570,173 @@ tr.filtered-out { display: none !important; }
 .stage-list li.done { color: inherit; font-weight: 600; }
 .stage-list li.done::before { content: "✓ "; color: var(--accent); }
 table.members { margin-bottom: .75rem; }
+
+/* ---------- Mascot (template "mascot" in partials.html) ----------
+   Inline SVG so each part moves on its own. transform-box: view-box makes
+   transform-origin use the drawing's own coordinates (shoulder, hand, ...). */
+.mascot-svg { display: block; height: 120px; width: auto; max-width: 100%; max-height: 35vh; overflow: visible; }
+.mascot-svg g { transform-box: view-box; }
+.mascot-svg .m-body { transform-origin: 110px 262px; }
+.mascot-svg .m-arm { transform-origin: 146px 128px; }
+.mascot-svg .m-swing { transform-origin: 68px 160px; }
+.mascot-svg .m-eyes { transform-origin: 110px 82px; animation: m-blink 4.5s 1.2s infinite; }
+.mascot-svg .m-bug { transform-origin: -14px 172px; }
+.mascot-svg .m-sparks { transform-origin: -14px 152px; opacity: 0; }
+
+/* Wave: greets a few times, then just blinks. */
+.m-wave .m-arm { animation: m-wave 1.5s var(--ease) .3s 2; }
+.m-wave .m-wave-lines { animation: m-fade 1.5s .3s 2; opacity: 0; }
+/* Work: lifts the hammer off his shoulder and bonks the bug, over and over. */
+/* One 2.4s round: a bug crawls onto the bench, he winds up and squashes it
+   flat, a poof of sparks, the flat bug fades, and the next one crawls in. */
+.m-work .m-swing { animation: m-hammer 2.4s infinite; }
+.m-work .m-body { animation: m-bob 2.4s infinite; }
+.m-work .m-bug { animation: m-squash 2.4s infinite; }
+.m-work .m-sparks { animation: m-spark 2.4s infinite; }
+/* Cheer: hops with the hammer up, stars twinkle. */
+.m-cheer .m-body { animation: m-hop .7s var(--ease) .2s 4; }
+.m-cheer .m-swing { animation: m-raise .7s var(--ease) .2s 4; }
+.m-cheer .m-arm { animation: m-wave .7s var(--ease) .2s 4; }
+.m-cheer .m-shadow { transform-box: fill-box; transform-origin: center; animation: m-shadow .7s var(--ease) .2s 4; }
+.m-cheer .m-stars { transform-box: fill-box; transform-origin: center; animation: m-twinkle 1.4s ease-in-out infinite; }
+
+@keyframes m-blink { 0%, 93%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@keyframes m-wave { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg); } 50% { transform: rotate(8deg); } 75% { transform: rotate(-10deg); } }
+@keyframes m-fade { 0%, 100% { opacity: 0; } 25%, 75% { opacity: .8; } }
+@keyframes m-hammer { 0%, 22%, 82%, 100% { transform: rotate(4deg); animation-timing-function: ease-in-out; } 31% { transform: rotate(14deg); animation-timing-function: cubic-bezier(.6, 0, .9, .6); } 37% { transform: rotate(-48deg); } 41% { transform: rotate(-43deg); } 45%, 62% { transform: rotate(-47deg); } }
+@keyframes m-bob { 0%, 33%, 50%, 100% { transform: translateY(0); } 37%, 42% { transform: translateY(2px) scaleY(.99); } }
+@keyframes m-squash {
+  0% { transform: translateX(-22px) scale(1, 1); opacity: 0; }
+  6% { opacity: 1; }
+  10% { transform: translateX(-16px) translateY(-1px); }
+  16% { transform: translateX(-10px) translateY(0); }
+  22% { transform: translateX(-4px) translateY(-1px); }
+  28%, 36% { transform: translateX(0) scale(1, 1); opacity: 1; }
+  38% { transform: translateX(0) scale(1.6, .22); }
+  60% { transform: translateX(0) scale(1.55, .22); opacity: 1; }
+  72%, 100% { transform: translateX(0) scale(1.7, .18); opacity: 0; }
+}
+@keyframes m-spark { 0%, 36%, 64%, 100% { opacity: 0; transform: scale(.4); } 39% { opacity: 1; transform: scale(1.15); } 52% { opacity: .7; transform: scale(1.45); } }
+@keyframes m-hop { 0%, 100% { transform: translateY(0) scale(1, 1); } 15% { transform: translateY(0) scale(1.04, .94); } 50% { transform: translateY(-22px) scale(.98, 1.03); } 85% { transform: translateY(0) scale(1.03, .96); } }
+@keyframes m-raise { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(18deg); } }
+@keyframes m-shadow { 0%, 100% { transform: scale(1); opacity: .12; } 50% { transform: scale(.75); opacity: .07; } }
+@keyframes m-twinkle { 0%, 100% { opacity: .35; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.1); } }
+
+/* Where he appears. Sizes are heights; width follows the drawing. */
+.hero .mascot-svg { height: 170px; margin: 0 auto .75rem; }
+.empty .mascot-svg { height: 130px; margin: 0 auto .9rem; }
+.mascot-inline { display: flex; align-items: center; gap: .9rem; }
+.mascot-inline .mascot-svg { height: 90px; flex: none; }
+.celebrate.mascot-inline .mascot-svg { height: 100px; }
+/* "Explain now": he waves until the button is pressed, then gets to work. */
+.swap-busy .m-busy { display: none; }
+.swap-busy:has(button.busy) .m-idle { display: none; }
+.swap-busy:has(button.busy) .m-busy { display: block; }
+
+/* The fixer: pops up in the corner while a fix button's request runs (app.js). */
+#fixer {
+  position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 70;
+  display: flex; align-items: center; gap: .75rem; max-width: min(92vw, 22rem);
+  padding: .6rem 1.1rem .6rem .6rem; border-radius: 16px;
+  background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-lg);
+  animation: fixer-in .45s var(--ease);
+}
+#fixer[hidden] { display: none; }
+#fixer .mascot-svg { height: 110px; flex: none; }
+#fixer b { display: block; }
+@keyframes fixer-in { from { opacity: 0; transform: translateY(24px) scale(.9); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot-svg *, #fixer { animation: none !important; }
+  .mascot-svg .m-sparks, .m-wave .m-wave-lines { opacity: 0; }
+}
+
+/* Oops: scratches his head (a few quick scratches, then a pause), the "?" bobs. */
+.mascot-svg .m-scratch { transform-origin: 146px 128px; }
+.m-oops .m-scratch { animation: m-scratch 2.2s ease-in-out infinite; }
+.m-oops .m-q { transform-box: fill-box; transform-origin: center; animation: m-q 2.2s ease-in-out infinite; }
+@keyframes m-scratch { 0%, 45%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(-5deg); } 20%, 40% { transform: rotate(3deg); } }
+@keyframes m-q { 0%, 100% { transform: translateY(0) rotate(-6deg); opacity: .85; } 50% { transform: translateY(-6px) rotate(6deg); opacity: 1; } }
+.oops-box { display: flex; flex-direction: column; align-items: center; text-align: center; gap: .5rem; padding-top: 1.5rem; }
+.oops-box .mascot-svg { height: 160px; flex: none; }
+
+/* Click to bonk: empty-state mascots squash an extra bug on click (app.js). */
+.empty .mascot-svg { cursor: pointer; }
+.mascot-svg.bonk .m-swing { animation: m-bonk .45s cubic-bezier(.5, 0, .7, 1) 1; }
+.mascot-svg.bonk .m-bug { animation: m-bonk-bug .45s 1; }
+.mascot-svg.bonk .m-sparks { animation: m-spark-quick .45s 1; }
+@keyframes m-bonk { 0%, 100% { transform: rotate(4deg); } 45% { transform: rotate(-48deg); } 60% { transform: rotate(-44deg); } }
+@keyframes m-bonk-bug { 0%, 40% { transform: scale(1, 1); opacity: 1; } 50%, 85% { transform: scale(1.6, .22); opacity: 1; } 100% { transform: scale(1.7, .18); opacity: 0; } }
+@keyframes m-spark-quick { 0%, 40%, 100% { opacity: 0; transform: scale(.4); } 55% { opacity: 1; transform: scale(1.3); } }
+.bonk-pop {
+  position: absolute; z-index: 80; pointer-events: none; font-weight: 800; color: var(--gold-text); white-space: nowrap;
+  text-shadow: 0 1px 0 var(--surface), 0 0 6px var(--surface);
+  animation: bonk-pop .9s var(--ease) forwards;
+}
+@keyframes bonk-pop { from { opacity: 1; transform: translate(-50%, 0) scale(.8); } to { opacity: 0; transform: translate(-50%, -36px) scale(1.15); } }
+
+/* Apps list: "N days with no new errors" (template "projects"). */
+.milestone {
+  display: flex; align-items: center; gap: .6rem; padding: .35rem .7rem .35rem .35rem; border-radius: 12px;
+  background: var(--gold-soft); color: var(--text); font-weight: 600; font-size: .9rem;
+}
+.milestone .mascot-svg { height: 54px; flex: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bonk-pop, #progress::after { animation: none !important; }
+  .bonk-pop { display: none; }
+}
+
+/* ---------- Getting started (template "onboarding") ---------- */
+.onboarding { padding: .75rem 1rem; }
+.onboarding > summary { list-style: none; cursor: pointer; gap: .75rem; flex-wrap: nowrap; }
+.onboarding > summary::-webkit-details-marker { display: none; }
+.onboarding > summary .mascot-svg { height: 46px; flex: none; }
+.onboarding .onb-title { display: flex; flex-direction: column; line-height: 1.3; }
+.onboarding .meter { margin-left: auto; }
+.onboarding .onb-chevron { flex: none; margin-left: .25rem; color: var(--muted); transform: rotate(90deg); transition: transform .2s var(--ease); }
+.onboarding:not([open]) .onb-chevron { transform: rotate(0); }
+.onboarding .onb-done { display: flex; flex-wrap: wrap; gap: .35rem; margin: .7rem 0 0; }
+.onboarding .onb-done:empty { display: none; }
+.onboarding .chip {
+  font-size: .8rem; padding: .15rem .6rem; border-radius: 999px;
+  background: var(--ok-soft); color: var(--ok); font-weight: 600;
+}
+.onboarding .steps { margin: .6rem 0 .25rem; }
+.onboarding .steps li { align-items: flex-start; padding: .55rem 0; }
+.onboarding .steps li.next {
+  padding: .8rem .9rem; margin: .15rem 0 .35rem; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  border-radius: var(--radius-sm); background: var(--accent-soft);
+}
+.onboarding .steps li.next + li { border-top: 0; }
+.onboarding .next .check { border-color: var(--accent); box-shadow: inset 0 0 0 4px var(--accent-soft), inset 0 0 0 9px var(--accent); }
+.onboarding .next-label { display: block; font-size: .72rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--accent); margin-bottom: .1rem; }
+.onboarding .small-btn { padding: .4rem .85rem; font-size: .88rem; }
+.onboarding .steps li.later { align-items: center; }
+.onboarding .steps li.later > span:nth-child(2) { flex: 1; }
+.onboarding .steps li.later b { font-weight: 550; }
+.onboarding .steps li.later .check { flex-basis: 1.2rem; height: 1.2rem; }
+.onboarding .onb-foot { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; padding-top: .4rem; border-top: 1px solid var(--border); }
+.onboarding .onb-foot form { margin: 0; }
+@media (max-width: 640px) {
+  .onboarding .meter { display: none; }
+}
+
+/* ---------- Page tip: Rivet's speech bubble (template "page_tip") ---------- */
+.tip { display: flex; align-items: flex-start; gap: .7rem; padding: 0; margin: .25rem 0 1rem; border: 0; background: none; }
+.tip-face {
+  flex: none; width: 2.6rem; height: 2.6rem; border-radius: 50%; overflow: hidden;
+  background: var(--gold-soft); border: 2px solid color-mix(in srgb, var(--gold) 45%, transparent);
+}
+.tip-face .mascot-svg { height: 100%; width: 100%; max-height: none; overflow: hidden; }
+.tip-bubble {
+  position: relative; flex: 1; display: flex; align-items: baseline; justify-content: space-between; gap: 1rem;
+  padding: .55rem .9rem; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm);
+}
+.tip-bubble::before {
+  content: ""; position: absolute; left: -6px; top: .95rem; width: 10px; height: 10px; transform: rotate(45deg);
+  background: var(--surface); border-left: 1px solid var(--border); border-bottom: 1px solid var(--border);
+}
+.tip-bubble p { margin: 0; }
+.tip-bubble form { flex: none; margin: 0; }
+@media (max-width: 640px) { .tip-bubble { flex-direction: column; gap: .25rem; } }

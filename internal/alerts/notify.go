@@ -286,6 +286,12 @@ func (n *Notifier) RunDigests(ctx context.Context) (int, error) {
 			},
 			Buttons: []Button{{"Open the dashboard", fmt.Sprintf("%s/projects/%d", base, p.ID)}},
 		}
+		if fixed > 0 { // good news first: Rivet, the mascot, cheers
+			squashed := fmt.Sprintf("Rivet squashed %s in the last 24 hours. Nice work!", countWord(fixed, "bug", "bugs"))
+			e.Image, e.ImageAlt = base+"/static/mascot-cheer.png", "Rivet, the Fix Assistant handyman, cheering"
+			e.Paras = append(e.Paras, squashed)
+			fmt.Fprintf(&b, "%s\n\n", squashed)
+		}
 		if len(newIssues) > 0 {
 			fmt.Fprintf(&b, "New issues (%d):\n", len(newIssues))
 			for _, i := range newIssues {

@@ -2,7 +2,9 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html/template"
@@ -11,6 +13,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/yourname/fixassist/internal/auth"
@@ -31,6 +34,7 @@ func codeText(s string) template.HTML {
 }
 
 var funcs = template.FuncMap{
+	"asset": assetURL,
 	"alertKind": func(k string) string {
 		switch k {
 		case "digest":
@@ -167,13 +171,20 @@ var funcs = template.FuncMap{
 		return s
 	},
 	"autofixState": autofixStateName,
+	// daysSince: whole days from t to now (0 for a zero time).
+	"daysSince": func(t time.Time) int {
+		if t.IsZero() {
+			return 0
+		}
+		return int(time.Since(t).Hours() / 24)
+	},
 }
 
 // pages are parsed once: layout + partials + one page each.
 var pages = map[string]*template.Template{}
 
 func init() {
-	for _, p := range []string{"login", "magic", "projects", "setup", "issues", "issue", "alerts", "feedback", "admin", "admin_accounts", "admin_account", "admin_growth", "overview", "pages", "speed", "funnels", "insights", "admin_github", "welcome", "privacy", "autofix"} {
+	for _, p := range []string{"login", "magic", "projects", "setup", "issues", "issue", "alerts", "feedback", "admin", "admin_accounts", "admin_account", "admin_growth", "overview", "pages", "speed", "funnels", "insights", "admin_github", "welcome", "privacy", "autofix", "error"} {
 		pages[p] = template.Must(template.New(p).Funcs(funcs).ParseFS(templateFS,
 			"templates/layout.html", "templates/partials.html", "templates/"+p+".html"))
 	}
@@ -288,3 +299,30 @@ func toInt64(v any) int64 {
 	}
 	return 0
 }
+
+// assetURL returns /static/name with a hash of the file's contents, so a
+// browser holding an older copy (static files are cached for an hour) fetches
+// the new one right after a deploy.
+func assetURL(name string) string {
+	assetHashesOnce.Do(func() {
+		assetHashes = map[string]string{}
+		entries, _ := fs.ReadDir(staticFS, "static")
+		for _, e := range entries {
+			b, err := staticFS.ReadFile("static/" + e.Name())
+			if err != nil {
+				continue
+			}
+			sum := sha256.Sum256(b)
+			assetHashes[e.Name()] = hex.EncodeToString(sum[:4])
+		}
+	})
+	if h, ok := assetHashes[name]; ok {
+		return "/static/" + name + "?v=" + h
+	}
+	return "/static/" + name
+}
+
+var (
+	assetHashesOnce sync.Once
+	assetHashes     map[string]string
+)

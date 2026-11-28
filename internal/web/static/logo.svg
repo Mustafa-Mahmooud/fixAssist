@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Fix Assistant">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2f62c4"/>
+      <stop offset="1" stop-color="#1d4594"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe27a"/>
+      <stop offset=".55" stop-color="#f5b800"/>
+      <stop offset="1" stop-color="#d48f00"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#tile)"/>
+  <!-- handle: tool-belt tan -->
+  <g transform="rotate(-40 32 34)">
+    <rect x="28.5" y="25" width="7" height="30" rx="3.5" fill="#c9965a"/>
+    <rect x="28.5" y="44" width="7" height="11" rx="3.5" fill="#a8743c"/>
+    <!-- golden head with a claw -->
+    <path d="M15 15.5h28.5a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z" fill="url(#gold)"/>
+    <path d="M46.5 17.5c4 .5 7 2.6 8.5 6.5-2.6-1.6-5.4-2.3-8.5-2.2z" fill="#e3a200"/>
+    <rect x="15" y="17.5" width="25" height="2.4" rx="1.2" fill="#fff" opacity=".55"/>
+  </g>
+  <!-- sparkle -->
+  <path d="M50 37l1.6 4.4L56 43l-4.4 1.6L50 49l-1.6-4.4L44 43l4.4-1.6z" fill="#fff4c2"/>
+</svg>

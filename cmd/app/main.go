@@ -300,7 +300,11 @@ func serve(ctx context.Context, log *slog.Logger, args []string) error {
 		}()
 	}
 	log.Info("roles", "ingest", enabled["ingest"], "web", enabled["web"], "worker", enabled["worker"])
-	return listen(ctx, log, *addr, mux)
+	var h http.Handler = mux
+	if enabled["web"] {
+		h = web.FriendlyErrors(mux) // branded 404/500 pages for people browsing the dashboard
+	}
+	return listen(ctx, log, *addr, h)
 }
 
 func healthz(pool *pgxpool.Pool) http.HandlerFunc {

@@ -17,6 +17,7 @@
       <span class="health bad" data-key="h{{.ID}}"><i class="ico ico-issues"></i><span data-n>{{.OpenIssues}}</span> open {{if eq .OpenIssues 1}}issue{{else}}issues{{end}}</span>
     {{else}}
       <span class="health ok" data-key="h{{.ID}}"><i class="ico ico-ok"></i>No open issues</span>
+      {{if .VisitedToday}}{{$d := daysSince .CalmSince.Time}}{{if ge $d 7}}<span class="milestone">{{template "mascot" "cheer"}}{{$d}} days with no new errors 🎉</span>{{end}}{{end}}
     {{end}}
     <span class="links"><a href="/projects/{{.ID}}/issues">See issues</a><a href="/projects/{{.ID}}/overview">Visitors</a><a href="/projects/{{.ID}}/setup">Setup</a></span>
   </div>

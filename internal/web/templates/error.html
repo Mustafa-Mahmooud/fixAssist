@@ -1,0 +1,10 @@
+{{define "content"}}
+<div class="card oops-box" style="margin-top:2rem">
+  {{template "mascot" "oops"}}
+  <div>
+    <h1>{{.Data.Heading}}</h1>
+    <p class="muted">{{.Data.Text}}</p>
+    <p style="margin-bottom:0"><a class="button" href="/projects">Back to my apps</a></p>
+  </div>
+</div>
+{{end}}
