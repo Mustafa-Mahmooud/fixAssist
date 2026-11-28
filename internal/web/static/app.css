@@ -627,6 +627,8 @@ table.members { margin-bottom: .75rem; }
 .empty .mascot-svg { height: 130px; margin: 0 auto .9rem; }
 .mascot-inline { display: flex; align-items: center; gap: .9rem; }
 .mascot-inline .mascot-svg { height: 90px; flex: none; }
+/* Long error text (JSON, paths) wraps inside the box instead of running past it. */
+.mascot-inline > p { min-width: 0; overflow-wrap: anywhere; }
 .celebrate.mascot-inline .mascot-svg { height: 100px; }
 /* "Explain now": he waves until the button is pressed, then gets to work. */
 .swap-busy .m-busy { display: none; }
@@ -689,13 +691,11 @@ table.members { margin-bottom: .75rem; }
 
 /* ---------- Getting started (template "onboarding") ---------- */
 .onboarding { padding: .75rem 1rem; }
-.onboarding > summary { list-style: none; cursor: pointer; gap: .75rem; flex-wrap: nowrap; }
+.onboarding > summary { gap: .75rem; flex-wrap: nowrap; color: var(--text); font-weight: 400; padding: 0; }
 .onboarding > summary::-webkit-details-marker { display: none; }
 .onboarding > summary .mascot-svg { height: 46px; flex: none; }
 .onboarding .onb-title { display: flex; flex-direction: column; line-height: 1.3; }
 .onboarding .meter { margin-left: auto; }
-.onboarding .onb-chevron { flex: none; margin-left: .25rem; color: var(--muted); transform: rotate(90deg); transition: transform .2s var(--ease); }
-.onboarding:not([open]) .onb-chevron { transform: rotate(0); }
 .onboarding .onb-done { display: flex; flex-wrap: wrap; gap: .35rem; margin: .7rem 0 0; }
 .onboarding .onb-done:empty { display: none; }
 .onboarding .chip {
