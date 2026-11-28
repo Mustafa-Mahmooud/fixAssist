@@ -33,7 +33,7 @@
   <p class="muted">Once {{$agent}} has published the change, open <a href="https://{{index . 0}}/" target="_blank" rel="noopener">{{index . 0}}</a>. The first visit shows up here within a few seconds.</p>
   <form hx-post="/projects/{{$.Data.Project.ID}}/setup/check" hx-target="#site-check" hx-swap="outerHTML" class="row">
     <input type="hidden" name="csrf" value="{{$.Session.CSRF}}">
-    <button type="submit" class="secondary" data-busy="Checking your site…">Check my site</button>
+    <button type="submit" class="secondary" data-busy="Checking your site…" data-fixer="Opening your site to check the snippet.">Check my site</button>
     <span class="muted small">Not showing up? We'll open your site and tell you what's wrong.</span>
   </form>
   <div id="site-check"></div>

@@ -8,9 +8,11 @@ import (
 
 // Email is the content of one branded HTML email. Every field is optional
 // except Heading; RenderHTML lays them out in a fixed order:
-// label, heading, paragraphs, stats, items, code block, buttons, note.
+// image, label, heading, paragraphs, stats, items, code block, buttons, note.
 type Email struct {
 	Preheader string // inbox preview text (hidden in the body)
+	Image     string // absolute URL of a picture shown centred above the heading (the mascot PNG)
+	ImageAlt  string
 	Label     string // small uppercase tag above the heading, e.g. "New issue"
 	Tone      string // "", "bad", "warn" or "ok": colours the label
 	Heading   string
@@ -45,7 +47,7 @@ var emailTmpl = template.Must(template.New("email").Funcs(template.FuncMap{
 		case "ok":
 			return "#15803d;background:#e8f6ee"
 		}
-		return "#4f46e5;background:#eef0ff"
+		return "#2456b5;background:#eaf1fc"
 	},
 	"badgeColor": func(b string) template.CSS {
 		switch strings.ToLower(b) {
@@ -72,11 +74,12 @@ var emailTmpl = template.Must(template.New("email").Funcs(template.FuncMap{
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#16181d;">
 <tr><td style="padding:0 4px 20px;">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-<td style="width:30px;height:30px;background:#4f46e5;border-radius:8px;color:#ffffff;font-size:12px;font-weight:800;text-align:center;vertical-align:middle;">FA</td>
+<td style="width:30px;height:30px;background:#2456b5;border-radius:8px;color:#f5b800;font-size:12px;font-weight:800;text-align:center;vertical-align:middle;">FA</td>
 <td style="padding-left:10px;font-size:15px;font-weight:700;color:#16181d;letter-spacing:-0.01em;">Fix Assistant</td>
 </tr></table>
 </td></tr>
 <tr><td style="background:#ffffff;border:1px solid #e4e6eb;border-radius:12px;padding:32px;">
+{{if .Image}}<div style="margin:0 0 16px;text-align:center;"><img src="{{.Image}}" alt="{{.ImageAlt}}" width="120" height="152" style="display:inline-block;width:120px;height:152px;border:0;"></div>{{end}}
 {{if .Label}}<div style="margin:0 0 12px;"><span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:{{toneColor .Tone}};">{{.Label}}</span></div>{{end}}
 <h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;font-weight:700;color:#16181d;letter-spacing:-0.01em;">{{.Heading}}</h1>
 {{range .Paras}}<p style="margin:0 0 14px;font-size:15px;line-height:1.6;color:#3a3f4a;">{{.}}</p>{{end}}
@@ -97,7 +100,7 @@ var emailTmpl = template.Must(template.New("email").Funcs(template.FuncMap{
 <pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-family:SFMono-Regular,Consolas,'Liberation Mono',Menlo,monospace;font-size:13px;line-height:1.55;color:#16181d;">{{.Code}}</pre>
 </td></tr></table>{{end}}
 {{if .Buttons}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 4px;"><tr>
-{{range $i, $b := .Buttons}}<td style="padding:0 8px 8px 0;">{{if eq $i 0}}<a href="{{$b.URL}}" style="display:inline-block;background:#4f46e5;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;padding:12px 22px;border-radius:8px;">{{$b.Label}}</a>{{else}}<a href="{{$b.URL}}" style="display:inline-block;background:#ffffff;color:#16181d;border:1px solid #d3d6dd;font-size:14px;font-weight:600;text-decoration:none;padding:11px 18px;border-radius:8px;">{{$b.Label}}</a>{{end}}</td>{{end}}
+{{range $i, $b := .Buttons}}<td style="padding:0 8px 8px 0;">{{if eq $i 0}}<a href="{{$b.URL}}" style="display:inline-block;background:#2456b5;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;padding:12px 22px;border-radius:8px;">{{$b.Label}}</a>{{else}}<a href="{{$b.URL}}" style="display:inline-block;background:#ffffff;color:#16181d;border:1px solid #d3d6dd;font-size:14px;font-weight:600;text-decoration:none;padding:11px 18px;border-radius:8px;">{{$b.Label}}</a>{{end}}</td>{{end}}
 </tr></table>{{end}}
 {{if .Note}}<p style="margin:16px 0 0;font-size:13px;line-height:1.55;color:#646a76;">{{.Note}}</p>{{end}}
 </td></tr>

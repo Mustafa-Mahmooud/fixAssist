@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 280" role="img" aria-label="Rivet, the Fix Assistant handyman, waving, with a golden hammer on his shoulder">
+  <defs>
+    <linearGradient id="m-gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe27a"/>
+      <stop offset=".55" stop-color="#f5b800"/>
+      <stop offset="1" stop-color="#d48f00"/>
+    </linearGradient>
+    <linearGradient id="m-cap" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3a6fd0"/>
+      <stop offset="1" stop-color="#1d4594"/>
+    </linearGradient>
+  </defs>
+
+  <!-- ground shadow -->
+  <ellipse cx="110" cy="268" rx="62" ry="8" fill="#000" opacity=".12"/>
+
+  <!-- legs (overalls) and boots -->
+  <rect x="80" y="196" width="24" height="58" rx="8" fill="#1f4ea6"/>
+  <rect x="116" y="196" width="24" height="58" rx="8" fill="#1f4ea6"/>
+  <path d="M74 252c0-6 5-9 12-9h16c5 0 7 3 7 7v6c0 4-3 6-7 6H80c-4 0-6-4-6-10z" fill="#c9965a"/>
+  <path d="M111 252c0-6 5-9 12-9h16c5 0 7 3 7 7v6c0 4-3 6-7 6h-22c-4 0-6-4-6-10z" fill="#c9965a"/>
+  <rect x="76" y="259" width="34" height="4" rx="2" fill="#8a5d2c"/>
+  <rect x="113" y="259" width="34" height="4" rx="2" fill="#8a5d2c"/>
+
+  <!-- waving arm (behind body), sleeve + hand -->
+  <path d="M146 128c14-6 24-22 28-40" stroke="#8fbdf0" stroke-width="20" stroke-linecap="round" fill="none"/>
+  <circle cx="176" cy="80" r="12" fill="#f4c49b"/>
+  <path d="M170 70l-3-9M176 68l0-10M182 70l3-9" stroke="#f4c49b" stroke-width="5" stroke-linecap="round"/>
+  <!-- wave motion lines -->
+  <path d="M196 70c4 5 4 12 0 17M203 64c7 9 7 22 0 30" stroke="#f5b800" stroke-width="3" stroke-linecap="round" fill="none" opacity=".8"/>
+
+  <!-- torso: light-blue shirt -->
+  <rect x="70" y="118" width="80" height="88" rx="26" fill="#8fbdf0"/>
+  <!-- overalls bib and straps -->
+  <path d="M80 160h60v40c0 8-6 12-14 12H94c-8 0-14-4-14-12z" fill="#2456b5"/>
+  <rect x="88" y="146" width="44" height="26" rx="6" fill="#2456b5"/>
+  <path d="M84 124l8 26M136 124l-8 26" stroke="#2456b5" stroke-width="7" stroke-linecap="round"/>
+  <circle cx="93" cy="151" r="3.5" fill="#f5b800"/>
+  <circle cx="127" cy="151" r="3.5" fill="#f5b800"/>
+  <!-- bib pocket with a little wrench -->
+  <rect x="100" y="154" width="20" height="14" rx="3" fill="#1c4594"/>
+  <path d="M114 150l-4 10" stroke="#b8c2d0" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="114.5" cy="149" r="3" fill="none" stroke="#b8c2d0" stroke-width="2.4"/>
+
+  <!-- tool belt -->
+  <rect x="72" y="184" width="76" height="11" rx="4" fill="#c9965a"/>
+  <rect x="104" y="183" width="13" height="13" rx="2" fill="none" stroke="#f5b800" stroke-width="2.6"/>
+  <rect x="76" y="186" width="16" height="16" rx="3" fill="#b07f45"/>
+  <rect x="129" y="186" width="16" height="16" rx="3" fill="#b07f45"/>
+
+  <!-- shoulder arm holding the hammer -->
+  <path d="M74 132c-12 8-16 22-8 30" stroke="#8fbdf0" stroke-width="20" stroke-linecap="round" fill="none"/>
+  <g transform="translate(-2 4) rotate(-30 70 156)">
+    <rect x="66" y="78" width="8" height="78" rx="4" fill="#c9965a"/>
+    <rect x="66" y="140" width="8" height="16" rx="4" fill="#a8743c"/>
+    <path d="M52 66h36a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H52a4 4 0 0 1-4-4V70a4 4 0 0 1 4-4z" fill="url(#m-gold)"/>
+    <path d="M92 69c6 1 10 4 12 10-4-2-8-3-12-3z" fill="#e3a200"/>
+    <rect x="52" y="69" width="30" height="3" rx="1.5" fill="#fff" opacity=".55"/>
+  </g>
+  <circle cx="68" cy="160" r="11" fill="#f4c49b"/>
+  <!-- sparkle on hammer -->
+  <path d="M22 56l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="#ffe27a"/>
+
+  <!-- head -->
+  <rect x="102" y="104" width="16" height="16" rx="5" fill="#e9b285"/>
+  <circle cx="73" cy="78" r="9" fill="#f4c49b"/>
+  <circle cx="147" cy="78" r="9" fill="#f4c49b"/>
+  <ellipse cx="110" cy="76" rx="38" ry="36" fill="#f4c49b"/>
+  <!-- hair tufts under cap -->
+  <path d="M74 64c2-6 6-8 10-6l-2 12c-4 0-7-2-8-6zM146 64c-2-6-6-8-10-6l2 12c4 0 7-2 8-6z" fill="#7a4b2a"/>
+  <!-- cap: dome, band, brim, gold hammer badge -->
+  <path d="M70 60c0-24 18-38 40-38s40 14 40 38z" fill="url(#m-cap)"/>
+  <rect x="70" y="55" width="80" height="8" rx="4" fill="#1a3f87"/>
+  <path d="M96 58c10-3 40-3 58 2 6 2 6 8 0 8-16-2-40-2-58-2z" fill="#1a3f87"/>
+  <circle cx="110" cy="21" r="3.5" fill="#1a3f87"/>
+  <g transform="rotate(-30 110 40)">
+    <rect x="108.5" y="36" width="3.2" height="13" rx="1.6" fill="#ffe9b0"/>
+    <rect x="102" y="32" width="16" height="6" rx="2" fill="#f5b800"/>
+  </g>
+  <!-- round glasses -->
+  <circle cx="96" cy="80" r="11" fill="#fff" stroke="#2b2f38" stroke-width="3"/>
+  <circle cx="124" cy="80" r="11" fill="#fff" stroke="#2b2f38" stroke-width="3"/>
+  <path d="M107 80h6" stroke="#2b2f38" stroke-width="3"/>
+  <circle cx="98" cy="81" r="4" fill="#2b2f38"/>
+  <circle cx="126" cy="81" r="4" fill="#2b2f38"/>
+  <circle cx="99.5" cy="79.5" r="1.3" fill="#fff"/>
+  <circle cx="127.5" cy="79.5" r="1.3" fill="#fff"/>
+  <!-- brows -->
+  <path d="M88 65c4-3 10-3 14-1M118 64c4-2 10-2 14 1" stroke="#7a4b2a" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+  <!-- nose, cheeks, smile -->
+  <ellipse cx="110" cy="92" rx="5" ry="4" fill="#e9a77a"/>
+  <circle cx="84" cy="96" r="5.5" fill="#f19a8a" opacity=".45"/>
+  <circle cx="136" cy="96" r="5.5" fill="#f19a8a" opacity=".45"/>
+  <path d="M97 99c6 9 20 9 26 0" stroke="#7a3b2a" stroke-width="3.2" stroke-linecap="round" fill="#fff"/>
+</svg>

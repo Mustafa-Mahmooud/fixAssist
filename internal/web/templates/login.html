@@ -1,5 +1,9 @@
 {{define "content"}}
-<h1><span class="logo" aria-hidden="true">FA</span>Fix Assistant</h1>
+<div class="hero">
+  {{template "mascot" "wave"}}
+  <h1>Fix <span class="gold">Assistant</span></h1>
+  {{if not .Data.Sent}}<p class="muted">Plain-language fixes for the errors in your app. Sign in, or create an account, in one step. No password needed.</p>{{end}}
+</div>
 {{if .Data.Sent}}
   <div class="card">
     <p class="status-line"><span class="dot ok"></span><b>Check your email.</b></p>
@@ -7,7 +11,6 @@
   </div>
   <p class="small"><a href="/login">← Use a different email</a></p>
 {{else}}
-  <p class="muted">Plain-language fixes for the errors in your app. Sign in, or create an account, in one step. No password needed.</p>
   {{if .Error}}<p class="flash error" role="alert">{{.Error}}</p>{{end}}
   {{if .Data.GitHub}}
   <div class="card">

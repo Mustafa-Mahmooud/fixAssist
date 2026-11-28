@@ -57,7 +57,7 @@
 {{if or $fcp.Rating $ttfb.Rating}}<p class="muted small">Also measured, whole app: first paint {{vitalText "FCP" $fcp}} ({{vitalWord $fcp.Rating}}), server response {{vitalText "TTFB" $ttfb}} ({{vitalWord $ttfb.Rating}}).</p>{{end}}
 {{else}}
 <div class="card empty">
-  <i class="ico ico-speed"></i>
+  {{template "mascot" "work"}}
   <b>No speed measurements yet</b>
   Your snippet measures speed on its own: nothing to set up. Numbers appear here after people visit your app in Chrome or Edge.
 </div>

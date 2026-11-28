@@ -122,6 +122,23 @@
       });
       return;
     }
+    // Fix buttons (data-fixer): the mascot pops up and gets to work. A page
+    // that reloads right away would hide him at once, so plain forms wait a
+    // moment before sending; htmx forms send at once and he leaves when done.
+    var say = btn && btn.getAttribute("data-fixer");
+    if (say && !form.dataset.sending) {
+      if (form.dataset.fixerShown) {
+        delete form.dataset.fixerShown;
+      } else {
+        showFixer(say);
+        if (!htmxForm(form) && !reducedMotion() && form.requestSubmit) {
+          e.preventDefault();
+          form.dataset.fixerShown = "1";
+          setTimeout(function () { form.requestSubmit(btn); }, 700);
+          return;
+        }
+      }
+    }
     delete form.dataset.confirmed;
     if (form.dataset.sending) {
       e.preventDefault();
@@ -143,6 +160,49 @@
     document.body.classList.add("loading");
   });
 
+  // ---------- The fixer: mascot in the corner while a fix action runs ----------
+  var fixerShownAt = 0;
+  function htmxForm(form) {
+    return form.hasAttribute("hx-post") || form.hasAttribute("hx-get") || !!form.closest("[hx-boost=true]");
+  }
+  function reducedMotion() {
+    return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  function showFixer(text) {
+    var f = document.getElementById("fixer");
+    if (!f) return;
+    f.querySelector("[data-say]").textContent = text;
+    f.hidden = false;
+    fixerShownAt = Date.now();
+  }
+  function hideFixer() {
+    var f = document.getElementById("fixer");
+    if (!f || f.hidden) return;
+    // Stay at least ~1.5s so he's seen doing something, even on fast requests.
+    var wait = Math.max(0, 1500 - (Date.now() - fixerShownAt));
+    setTimeout(function () { f.hidden = true; }, wait);
+  }
+
+  // Click the mascot on an empty page: he squashes one more bug, "+1" floats up.
+  document.addEventListener("click", function (e) {
+    var svg = e.target.closest && e.target.closest(".empty .mascot-svg.m-work");
+    if (!svg) return;
+    svg.classList.remove("bonk");
+    void svg.getBoundingClientRect(); // restart the animation on quick repeat clicks
+    svg.classList.add("bonk");
+    clearTimeout(svg._bonk);
+    svg._bonk = setTimeout(function () { svg.classList.remove("bonk"); }, 500);
+    if (reducedMotion()) return;
+    var pop = document.createElement("span");
+    pop.className = "bonk-pop";
+    pop.textContent = "+1 bug squashed";
+    var r = svg.getBoundingClientRect();
+    pop.style.left = (r.left + window.scrollX + r.width * 0.2) + "px";
+    pop.style.top = (r.top + window.scrollY + r.height * 0.35) + "px";
+    document.body.appendChild(pop);
+    setTimeout(function () { pop.remove(); }, 950);
+  });
+
   function unbusy(root) {
     if (root.matches && root.matches("form[data-sending]")) delete root.dataset.sending;
     root.querySelectorAll("form[data-sending]").forEach(function (f) { delete f.dataset.sending; });
@@ -158,6 +218,8 @@
     if (!e.persisted) return;
     document.body.classList.remove("loading");
     unbusy(document);
+    var f = document.getElementById("fixer");
+    if (f) f.hidden = true;
   });
 
   // htmx forms (Check my site) stay on the page: ready them for another go.
@@ -166,6 +228,7 @@
     if (!form) return;
     document.body.classList.remove("loading");
     unbusy(form);
+    hideFixer();
   });
 
   // ---------- Top progress bar on navigation and user-started htmx requests ----------

@@ -163,6 +163,7 @@ func (s *Service) UseLink(ctx context.Context, token string) (int64, error) {
 		return 0, ErrBadToken
 	}
 	var userID int64
+	var newEmail string // set when this sign-in created the account
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
 		email, err := q.UseLoginToken(ctx, hashToken(token))
@@ -184,6 +185,7 @@ func (s *Service) UseLink(ctx context.Context, token string) (int64, error) {
 		if err != nil {
 			return err
 		}
+		newEmail = email
 		orgID, err := q.CreateOrg(ctx, email+"'s apps")
 		if err != nil {
 			return err
@@ -191,6 +193,9 @@ func (s *Service) UseLink(ctx context.Context, token string) (int64, error) {
 		userID = nu.ID
 		return q.CreateMembership(ctx, db.CreateMembershipParams{UserID: nu.ID, OrgID: orgID, Role: "owner"})
 	})
+	if err == nil && newEmail != "" {
+		s.sendWelcome(ctx, newEmail)
+	}
 	return userID, err
 }
 
@@ -207,6 +212,7 @@ func (s *Service) SignInGitHub(ctx context.Context, githubID int64, verifiedEmai
 		return 0, errors.New("github sign-in: missing id or email")
 	}
 	var userID int64
+	created := false
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
 		if u, err := q.GetUserByGitHubID(ctx, pgtype.Int8{Int64: githubID, Valid: true}); err == nil {
@@ -232,6 +238,7 @@ func (s *Service) SignInGitHub(ctx context.Context, githubID int64, verifiedEmai
 		if err != nil {
 			return err
 		}
+		created = true
 		orgID, err := q.CreateOrg(ctx, email+"'s apps")
 		if err != nil {
 			return err
@@ -239,6 +246,9 @@ func (s *Service) SignInGitHub(ctx context.Context, githubID int64, verifiedEmai
 		userID = nu.ID
 		return q.CreateMembership(ctx, db.CreateMembershipParams{UserID: nu.ID, OrgID: orgID, Role: "owner"})
 	})
+	if err == nil && created {
+		s.sendWelcome(ctx, email)
+	}
 	return userID, err
 }
 

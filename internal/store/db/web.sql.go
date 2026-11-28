@@ -478,18 +478,25 @@ select p.id, p.name, p.target_agent, p.backend, p.created_at,
        coalesce((select k.public_key from project_keys k
                  where k.project_id = p.id and k.revoked_at is null
                  order by k.created_at desc limit 1), '')::text as public_key,
-       (select count(*) from issues i where i.project_id = p.id and i.status not in ('fixed', 'ignored'))::bigint as open_issues
+       (select count(*) from issues i where i.project_id = p.id and i.status not in ('fixed', 'ignored'))::bigint as open_issues,
+       -- For the "N days with no new errors" milestone: when the latest issue
+       -- first appeared (else when the app was added), and whether it had
+       -- visitors in the last day (a quiet app with no traffic isn't a win).
+       coalesce((select max(i.first_seen_at) from issues i where i.project_id = p.id), p.created_at)::timestamptz as calm_since,
+       exists(select 1 from pageviews v where v.project_id = p.id and v.ts > now() - interval '1 day') as visited_today
 from projects p where p.org_id = $1 order by p.id
 `
 
 type ListOrgProjectsRow struct {
-	ID          int64
-	Name        string
-	TargetAgent string
-	Backend     string
-	CreatedAt   pgtype.Timestamptz
-	PublicKey   string
-	OpenIssues  int64
+	ID           int64
+	Name         string
+	TargetAgent  string
+	Backend      string
+	CreatedAt    pgtype.Timestamptz
+	PublicKey    string
+	OpenIssues   int64
+	CalmSince    pgtype.Timestamptz
+	VisitedToday bool
 }
 
 // Dashboard ----------------------------------------------------------------
@@ -510,6 +517,8 @@ func (q *Queries) ListOrgProjects(ctx context.Context, orgID int64) ([]ListOrgPr
 			&i.CreatedAt,
 			&i.PublicKey,
 			&i.OpenIssues,
+			&i.CalmSince,
+			&i.VisitedToday,
 		); err != nil {
 			return nil, err
 		}

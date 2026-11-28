@@ -24,9 +24,12 @@
 {{/* Polls until the first issue is in: first for the first visit, then so the first issue appears here too. */}}
 <div id="setup-status"{{if not .FirstIssueID}} hx-get="/projects/{{.ProjectID}}/setup/status" hx-trigger="every {{if .Connected}}10s{{else}}3s{{end}}" hx-swap="outerHTML"{{end}}>
   {{if .FirstIssueID}}
-    <div class="flash good celebrate">
+    <div class="flash good celebrate mascot-inline">
+      {{template "mascot" "cheer"}}
+      <div>
       <p class="status-line" style="margin:0"><span class="dot ok"></span><span><b>It works! Your first issue is in.</b> Fix Assistant has received it and explains what happened.</span></p>
       <p style="margin:.75rem 0 0"><a class="button" href="/projects/{{.ProjectID}}/issues/{{.FirstIssueID}}">See the explanation <i class="ico ico-arrow"></i></a></p>
+      </div>
     </div>
     <p class="muted small">In the last 30 days: {{.PageViews}} page views and {{.Events}} errors{{if .ServerEvents}} ({{.ServerEvents}} from your server){{end}}. Latest {{ago .LastEventAt}}.</p>
   {{else if .Connected}}
@@ -34,7 +37,7 @@
     <p class="muted">No problems yet, which is good news.{{if .TestURL}} To see what an issue looks like, send a test error: it opens your site and reports one harmless error.{{end}}</p>
     {{if .TestURL}}<p><a class="button secondary" href="{{.TestURL}}" target="_blank" rel="noopener">Send a test error <i class="ico ico-arrow"></i></a></p>{{end}}
   {{else}}
-    <p class="status-line"><span class="dot"></span><span>Waiting for the first visit… <span class="muted small">This updates by itself, no need to refresh.</span></span></p>
+    <div class="mascot-inline">{{template "mascot" "work"}}<p class="status-line" style="margin:0"><span class="dot"></span><span>Waiting for the first visit… <span class="muted small">This updates by itself, no need to refresh.</span></span></p></div>
   {{end}}
   {{if .OfferGitHub}}
   <div class="notice">
@@ -62,7 +65,9 @@
 {{end}}
 
 {{define "site_check"}}
-<div id="site-check" class="flash {{if eq .Level "good"}}good{{else if eq .Level "bad"}}error{{else}}warn{{end}}" role="status">
+<div id="site-check" class="flash {{if eq .Level "good"}}good{{else if eq .Level "bad"}}error{{else}}warn{{end}} mascot-inline" role="status">
+  {{if eq .Level "good"}}{{template "mascot" "cheer"}}{{else}}{{template "mascot" "oops"}}{{end}}
+  <div>
   <p style="margin:0"><b>{{.Title}}</b></p>
   <p class="small" style="margin:.35rem 0 0">{{.Text}}</p>
   {{with .URL}}<p class="muted small" style="margin:.35rem 0 0">Checked <a href="{{.}}" target="_blank" rel="noopener">{{.}}</a></p>{{end}}
@@ -72,6 +77,7 @@
     <button type="submit" class="secondary" data-busy="Allowing…">Allow {{.AllowHost}}</button>
   </form>
   {{end}}
+  </div>
 </div>
 {{end}}
 
@@ -110,13 +116,13 @@
 {{else}}
   {{if eq .Status "active"}}
   <div class="card empty good">
-    <i class="ico ico-ok"></i>
+    {{template "mascot" "work"}}
     <b>No open problems right now</b>
     Your visitors aren't hitting any errors. New ones appear here by themselves.
     <p class="small"><a href="/projects/{{.Project.ID}}/setup">Check the setup</a> if you expected some.</p>
   </div>
   {{else}}
-  <div class="card empty"><i class="ico ico-issues"></i>Nothing here.</div>
+  <div class="card empty">{{template "mascot" "work"}}Nothing here.</div>
   {{end}}
 {{end}}
 </div>
@@ -224,3 +230,118 @@
   {{if .HasNext}}<a class="button secondary" href="{{.NextURL}}" rel="next">{{.NextLabel}} →</a>{{else}}<span class="button secondary" aria-disabled="true">{{.NextLabel}} →</span>{{end}}
 </nav>
 {{end}}{{end}}
+
+{{/* Rivet, the mascot, drawn inline so CSS can move his parts (app.css "Mascot").
+     Mode: "wave" (greets, then blinks), "work" (squashes a bug on a bench, for
+     busy states), "cheer" (hops, for good news) or "oops" (scratches his head
+     by a bent hammer, for failures). Decorative: aria-hidden.
+     Same drawing as static/mascot.svg, which the emails use as mascot.png. */}}
+{{define "mascot"}}<svg class="mascot-svg m-{{.}}" height="120" style="max-width:100%" viewBox="{{if eq . "work"}}-50 0 270 280{{else}}0 0 220 280{{end}}" aria-hidden="true" focusable="false">
+  <ellipse class="m-shadow" cx="110" cy="268" rx="62" ry="8" fill="#000" opacity=".12"/>
+  {{if eq . "work"}}<g class="m-bench">
+    <rect x="-44" y="172" width="62" height="8" rx="2" fill="#b07f45"/>
+    <rect x="-38" y="180" width="6" height="84" rx="2" fill="#8a5d2c"/>
+    <rect x="4" y="180" width="6" height="84" rx="2" fill="#8a5d2c"/>
+  </g>
+  <g class="m-bug">
+    <ellipse cx="-14" cy="166" rx="10" ry="6.5" fill="#d64545"/>
+    <path d="M-14 160v12" stroke="#7a1f1f" stroke-width="1.6"/>
+    <circle cx="-25" cy="164" r="3.6" fill="#5b1a1a"/>
+    <path d="M-20 171l-4 3M-14 172v4M-8 171l4 3M-28 161l-3-4" stroke="#5b1a1a" stroke-width="1.6" stroke-linecap="round"/>
+  </g>
+  <g class="m-sparks" fill="#ffd23d">
+    <path d="M-32 150l2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>
+    <path d="M2 146l1.5 4.5 4.5 1.5-4.5 1.5L2 158l-1.5-4.5L-4 152l4.5-1.5z"/>
+    <circle cx="-18" cy="144" r="2.2"/>
+  </g>{{end}}
+  {{if eq . "oops"}}<g class="m-dropped">
+    <path d="M12 259l26-11 24 9" stroke="#c9965a" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <rect x="57" y="238" width="13" height="30" rx="3" fill="#f5b800" transform="rotate(22 63 253)"/>
+    <rect x="57" y="238" width="13" height="6" rx="2" fill="#d48f00" transform="rotate(22 63 253)"/>
+  </g>
+  <text class="m-q" x="176" y="44" font-size="38" font-weight="800" font-family="system-ui, sans-serif" fill="#f5b800">?</text>{{end}}
+  {{if eq . "cheer"}}<g class="m-stars" fill="#ffd23d">
+    <path d="M30 40l2.5 7 7 2.5-7 2.5L30 59l-2.5-7-7-2.5 7-2.5z"/>
+    <path d="M196 120l2 5.5 5.5 2-5.5 2-2 5.5-2-5.5-5.5-2 5.5-2z"/>
+    <path d="M178 24l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8z"/>
+  </g>{{end}}
+  <g class="m-body">
+    <rect x="80" y="196" width="24" height="58" rx="8" fill="#1f4ea6"/>
+    <rect x="116" y="196" width="24" height="58" rx="8" fill="#1f4ea6"/>
+    <path d="M74 252c0-6 5-9 12-9h16c5 0 7 3 7 7v6c0 4-3 6-7 6H80c-4 0-6-4-6-10z" fill="#c9965a"/>
+    <path d="M111 252c0-6 5-9 12-9h16c5 0 7 3 7 7v6c0 4-3 6-7 6h-22c-4 0-6-4-6-10z" fill="#c9965a"/>
+    <rect x="76" y="259" width="34" height="4" rx="2" fill="#8a5d2c"/>
+    <rect x="113" y="259" width="34" height="4" rx="2" fill="#8a5d2c"/>
+    {{if eq . "work"}}<g class="m-hip">
+      <path d="M146 130c12 8 16 24 10 40" stroke="#8fbdf0" stroke-width="20" stroke-linecap="round" fill="none"/>
+      <circle cx="154" cy="172" r="11" fill="#f4c49b"/>
+    </g>{{else if ne . "oops"}}<g class="m-arm">
+      <path d="M146 128c14-6 24-22 28-40" stroke="#8fbdf0" stroke-width="20" stroke-linecap="round" fill="none"/>
+      <circle cx="176" cy="80" r="12" fill="#f4c49b"/>
+      <path d="M170 70l-3-9M176 68l0-10M182 70l3-9" stroke="#f4c49b" stroke-width="5" stroke-linecap="round"/>
+      <path class="m-wave-lines" d="M196 70c4 5 4 12 0 17M203 64c7 9 7 22 0 30" stroke="#f5b800" stroke-width="3" stroke-linecap="round" fill="none" opacity=".8"/>
+    </g>{{end}}
+    <rect x="70" y="118" width="80" height="88" rx="26" fill="#8fbdf0"/>
+    <path d="M80 160h60v40c0 8-6 12-14 12H94c-8 0-14-4-14-12z" fill="#2456b5"/>
+    <rect x="88" y="146" width="44" height="26" rx="6" fill="#2456b5"/>
+    <path d="M84 124l8 26M136 124l-8 26" stroke="#2456b5" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="93" cy="151" r="3.5" fill="#f5b800"/>
+    <circle cx="127" cy="151" r="3.5" fill="#f5b800"/>
+    <rect x="100" y="154" width="20" height="14" rx="3" fill="#1c4594"/>
+    <path d="M114 150l-4 10" stroke="#b8c2d0" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="114.5" cy="149" r="3" fill="none" stroke="#b8c2d0" stroke-width="2.4"/>
+    <rect x="72" y="184" width="76" height="11" rx="4" fill="#c9965a"/>
+    <rect x="104" y="183" width="13" height="13" rx="2" fill="none" stroke="#f5b800" stroke-width="2.6"/>
+    <rect x="76" y="186" width="16" height="16" rx="3" fill="#b07f45"/>
+    <rect x="129" y="186" width="16" height="16" rx="3" fill="#b07f45"/>
+    <path d="M74 132c-12 8-16 22-8 30" stroke="#8fbdf0" stroke-width="20" stroke-linecap="round" fill="none"/>
+    <g class="m-swing">
+      {{if ne . "oops"}}      <g transform="translate(-2 4) rotate(-30 70 156)">
+        <rect x="66" y="78" width="8" height="78" rx="4" fill="#c9965a"/>
+        <rect x="66" y="140" width="8" height="16" rx="4" fill="#a8743c"/>
+        <path d="M52 66h36a4 4 0 0 1 4 4v12a4 4 0 0 1-4 4H52a4 4 0 0 1-4-4V70a4 4 0 0 1 4-4z" fill="#f5b800"/>
+        <path d="M88 76h-36a4 4 0 0 1-4-4v6a4 4 0 0 0 4 4h36a4 4 0 0 0 4-4v-6a4 4 0 0 1-4 4z" fill="#d48f00"/>
+        <path d="M92 69c6 1 10 4 12 10-4-2-8-3-12-3z" fill="#e3a200"/>
+        <rect x="52" y="69" width="30" height="3" rx="1.5" fill="#fff" opacity=".55"/>
+      </g>
+      {{end}}
+      <circle cx="68" cy="160" r="11" fill="#f4c49b"/>
+    </g>
+    <g class="m-head">
+      <rect x="102" y="104" width="16" height="16" rx="5" fill="#e9b285"/>
+      <circle cx="73" cy="78" r="9" fill="#f4c49b"/>
+      <circle cx="147" cy="78" r="9" fill="#f4c49b"/>
+      <ellipse cx="110" cy="76" rx="38" ry="36" fill="#f4c49b"/>
+      <path d="M74 64c2-6 6-8 10-6l-2 12c-4 0-7-2-8-6zM146 64c-2-6-6-8-10-6l2 12c4 0 7-2 8-6z" fill="#7a4b2a"/>
+      <path d="M70 60c0-24 18-38 40-38s40 14 40 38z" fill="#2a5bbf"/>
+      <rect x="70" y="55" width="80" height="8" rx="4" fill="#1a3f87"/>
+      <path d="M96 58c10-3 40-3 58 2 6 2 6 8 0 8-16-2-40-2-58-2z" fill="#1a3f87"/>
+      <circle cx="110" cy="21" r="3.5" fill="#1a3f87"/>
+      <g transform="rotate(-30 110 40)">
+        <rect x="108.5" y="36" width="3.2" height="13" rx="1.6" fill="#ffe9b0"/>
+        <rect x="102" y="32" width="16" height="6" rx="2" fill="#f5b800"/>
+      </g>
+      <circle cx="96" cy="80" r="11" fill="#fff" stroke="#2b2f38" stroke-width="3"/>
+      <circle cx="124" cy="80" r="11" fill="#fff" stroke="#2b2f38" stroke-width="3"/>
+      <path d="M107 80h6" stroke="#2b2f38" stroke-width="3"/>
+      <g class="m-eyes">
+        {{if eq . "work"}}<circle cx="94" cy="83" r="4" fill="#2b2f38"/><circle cx="122" cy="83" r="4" fill="#2b2f38"/>
+        {{else if eq . "oops"}}<circle cx="99" cy="77" r="4" fill="#2b2f38"/><circle cx="127" cy="77" r="4" fill="#2b2f38"/>
+        {{else}}<circle cx="98" cy="81" r="4" fill="#2b2f38"/><circle cx="126" cy="81" r="4" fill="#2b2f38"/>{{end}}
+      </g>
+      {{if eq . "oops"}}<path d="M88 63c4 0 10 1 14 4M118 67c4-3 10-5 14-4" stroke="#7a4b2a" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+      {{else}}<path d="M88 65c4-3 10-3 14-1M118 64c4-2 10-2 14 1" stroke="#7a4b2a" stroke-width="3.2" stroke-linecap="round" fill="none"/>{{end}}
+      <ellipse cx="110" cy="92" rx="5" ry="4" fill="#e9a77a"/>
+      <circle cx="84" cy="96" r="5.5" fill="#f19a8a" opacity=".45"/>
+      <circle cx="136" cy="96" r="5.5" fill="#f19a8a" opacity=".45"/>
+      {{if eq . "work"}}<path d="M100 100c5 4 15 4 20 0" stroke="#7a3b2a" stroke-width="3.2" stroke-linecap="round" fill="none"/><path d="M121 99l4 3" stroke="#7a3b2a" stroke-width="2.4" stroke-linecap="round"/>
+      {{else if eq . "oops"}}<path d="M100 102c3-3 6-3 9 0s6 3 9 0" stroke="#7a3b2a" stroke-width="3.2" stroke-linecap="round" fill="none"/>
+      {{else}}<path d="M97 99c6 9 20 9 26 0" stroke="#7a3b2a" stroke-width="3.2" stroke-linecap="round" fill="#fff"/>{{end}}
+    </g>
+    {{if eq . "oops"}}<g class="m-scratch">
+      <path d="M146 128c30-16 32-58 10-78" stroke="#8fbdf0" stroke-width="20" stroke-linecap="round" fill="none"/>
+      <circle cx="152" cy="50" r="11" fill="#f4c49b"/>
+      <path d="M146 42l-6-4M150 40l-4-6" stroke="#f4c49b" stroke-width="5" stroke-linecap="round"/>
+    </g>{{end}}
+  </g>
+</svg>{{end}}
