@@ -61,6 +61,20 @@ A slowdown becomes an issue (kind `perf`, one per page and metric, the worse dev
 
 Comparing each device on its own means a shift towards more phone visitors isn't mistaken for a slowdown.
 
+### Pages that are slow without getting slower
+
+A page that has always been slow has no "before" to regress from. Two more rules (`internal/perf/chronic.go`) read the raw measurements:
+
+- **The server is slow (fast path):** the median time to first byte is over 3 s in at least 3 visits in the last day, even from one visitor. The issue reads "The server is slow on /x".
+  - It needs so little because the time is spent on the server before anything is sent, so it doesn't depend on the visitor's network or phone.
+  - The fix prompt points at the server code: deliberate waits, slow queries, calls to other services one after another, uncached work.
+  - It's fixed once the median after the prompt is under 1.8 s, with at least 3 visits.
+- **The page is slow in the browser:** loading, responsiveness or layout shift rated poor at the 75th percentile, over at least 20 visits from at least 5 sessions on at least 2 days in the last 3. The issue reads "Loading is slow on /x".
+  - This part depends on the visitor's device and connection, so it needs a pattern, not one bad phone.
+  - It's fixed once the page is out of "poor".
+
+A single slow visit never raises an issue. A regression on the same page and metric takes precedence: it says more (before and after).
+
 **How a slowdown issue is handled:**
 
 | Step | What happens |

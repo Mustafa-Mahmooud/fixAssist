@@ -27,7 +27,7 @@ func (q *Queries) DropPerfCandidate(ctx context.Context, arg DropPerfCandidatePa
 }
 
 const getPerfRegression = `-- name: GetPerfRegression :one
-select issue_id, project_id, route, metric, device, baseline_p75, baseline_n, current_p75, current_n, current_release, since, element, source, breakdown, detected_at, updated_at from perf_regressions where issue_id = $1
+select issue_id, project_id, route, metric, device, baseline_p75, baseline_n, current_p75, current_n, current_release, since, element, source, breakdown, detected_at, updated_at, mode from perf_regressions where issue_id = $1
 `
 
 func (q *Queries) GetPerfRegression(ctx context.Context, issueID int64) (PerfRegression, error) {
@@ -50,6 +50,7 @@ func (q *Queries) GetPerfRegression(ctx context.Context, issueID int64) (PerfReg
 		&i.Breakdown,
 		&i.DetectedAt,
 		&i.UpdatedAt,
+		&i.Mode,
 	)
 	return i, err
 }
@@ -173,7 +174,7 @@ func (q *Queries) PerfIssueByFingerprint(ctx context.Context, arg PerfIssueByFin
 }
 
 const perfIssuesToVerify = `-- name: PerfIssuesToVerify :many
-select i.id, i.project_id, i.status, r.route, r.metric, r.device, r.baseline_p75,
+select i.id, i.project_id, i.status, r.route, r.metric, r.device, r.baseline_p75, r.mode,
   (select max(s.created_at) from fix_suggestions s where s.issue_id = i.id)::timestamptz as suggested_at
 from issues i join perf_regressions r on r.issue_id = i.id
 where i.kind = 'perf' and i.status in ('explained', 'verifying', 'open')
@@ -187,6 +188,7 @@ type PerfIssuesToVerifyRow struct {
 	Metric      string
 	Device      string
 	BaselineP75 float64
+	Mode        string
 	SuggestedAt pgtype.Timestamptz
 }
 
@@ -209,6 +211,7 @@ func (q *Queries) PerfIssuesToVerify(ctx context.Context) ([]PerfIssuesToVerifyR
 			&i.Metric,
 			&i.Device,
 			&i.BaselineP75,
+			&i.Mode,
 			&i.SuggestedAt,
 		); err != nil {
 			return nil, err
@@ -327,16 +330,16 @@ func (q *Queries) TouchPerfIssue(ctx context.Context, arg TouchPerfIssueParams) 
 
 const upsertPerfRegression = `-- name: UpsertPerfRegression :exec
 insert into perf_regressions (issue_id, project_id, route, metric, device, baseline_p75, baseline_n, current_p75, current_n,
-                              current_release, since, element, source, breakdown, detected_at, updated_at)
+                              current_release, since, element, source, breakdown, detected_at, updated_at, mode)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-        $10, $11, $12, $13, $14, $15, $15)
+        $10, $11, $12, $13, $14, $15, $15, $16)
 on conflict (issue_id) do update set
   route = excluded.route, metric = excluded.metric, device = excluded.device,
   baseline_p75 = excluded.baseline_p75, baseline_n = excluded.baseline_n,
   current_p75 = excluded.current_p75, current_n = excluded.current_n,
   current_release = excluded.current_release, since = excluded.since,
   element = excluded.element, source = excluded.source, breakdown = excluded.breakdown,
-  updated_at = excluded.updated_at
+  updated_at = excluded.updated_at, mode = excluded.mode
 `
 
 type UpsertPerfRegressionParams struct {
@@ -355,6 +358,7 @@ type UpsertPerfRegressionParams struct {
 	Source         string
 	Breakdown      []byte
 	Now            pgtype.Timestamptz
+	Mode           string
 }
 
 func (q *Queries) UpsertPerfRegression(ctx context.Context, arg UpsertPerfRegressionParams) error {
@@ -374,6 +378,7 @@ func (q *Queries) UpsertPerfRegression(ctx context.Context, arg UpsertPerfRegres
 		arg.Source,
 		arg.Breakdown,
 		arg.Now,
+		arg.Mode,
 	)
 	return err
 }

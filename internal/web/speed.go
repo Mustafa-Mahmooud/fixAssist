@@ -79,6 +79,7 @@ func vitalWord(rating string) string {
 // perfView is a slowdown's before-and-after on its issue page.
 type perfView struct {
 	Metric, Label, Device, Before, Now, Good, Rating string
+	Mode                                             string // regression, slow or server
 	BeforeN, NowN                                    int64
 	Release, Since                                   string
 	Element, Source                                  string
@@ -97,7 +98,7 @@ func (a *App) perfIssueView(r *http.Request, issueID int64) (*perfView, error) {
 	v, _ := analytics.VitalByName(reg.Metric)
 	stat := func(x float64) analytics.VitalStat { return analytics.VitalStat{P75: x, Rating: v.Rating(x)} }
 	pv := &perfView{
-		Metric: reg.Metric, Label: v.Label, Device: map[string]string{"mobile": "Phones", "desktop": "Computers"}[reg.Device],
+		Metric: reg.Metric, Label: v.Label, Device: map[string]string{"mobile": "Phones", "desktop": "Computers", "all": "All devices"}[reg.Device], Mode: reg.Mode,
 		Before: vitalText(reg.Metric, stat(reg.BaselineP75)), Now: vitalText(reg.Metric, stat(reg.CurrentP75)),
 		Good: vitalText(reg.Metric, stat(v.Good)), Rating: v.Rating(reg.CurrentP75),
 		BeforeN: reg.BaselineN, NowN: reg.CurrentN, Release: reg.CurrentRelease, Since: ago(reg.Since.Time),

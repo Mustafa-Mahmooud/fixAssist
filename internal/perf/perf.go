@@ -90,7 +90,8 @@ type window struct {
 // with recent measurements.
 func Run(ctx context.Context, pool *pgxpool.Pool, rules Rules, now time.Time, enqueue Enqueue) (Stats, error) {
 	var st Stats
-	rows, err := pool.Query(ctx, `select distinct project_id from daily_vitals where day >= $1`, day(now).AddDate(0, 0, -30))
+	rows, err := pool.Query(ctx, `select project_id from daily_vitals where day >= $1
+		union select project_id from analytics_events where type = 'vital' and ts >= $2`, day(now).AddDate(0, 0, -30), now.Add(-SlowWindow))
 	if err != nil {
 		return st, err
 	}
@@ -266,6 +267,7 @@ type finding struct {
 	baseN, curN           int64
 	slow                  int64 // current measurements over "good"
 	w                     window
+	mode                  string // ModeRegression, ModeSlow or ModeServer; "" = regression
 }
 
 func runProject(ctx context.Context, pool *pgxpool.Pool, rules Rules, now time.Time, projectID int64, enqueue Enqueue, st *Stats) error {
@@ -307,6 +309,19 @@ func runProject(ctx context.Context, pool *pgxpool.Pool, rules Rules, now time.T
 		}
 	}
 
+	// Pages slow without having got slower (chronic.go). A regression on
+	// the same page and metric wins: it says more (before and after).
+	slowPages, err := chronic(ctx, pool, projectID, now)
+	if err != nil {
+		return err
+	}
+	for _, f := range slowPages {
+		k := [2]string{f.route, f.metric}
+		if _, ok := found[k]; !ok {
+			found[k] = f
+		}
+	}
+
 	q := db.New(pool)
 	var keyPages []string
 	if err := pool.QueryRow(ctx, `select coalesce(key_pages, '{}') from projects where id = $1`, projectID).Scan(&keyPages); err != nil {
@@ -343,6 +358,13 @@ func runProject(ctx context.Context, pool *pgxpool.Pool, rules Rules, now time.T
 	return verifyProject(ctx, pool, projectID, rules, now, current, currentSince, st)
 }
 
+func modeOf(f finding) string {
+	if f.mode == "" {
+		return ModeRegression
+	}
+	return f.mode
+}
+
 // impactOf puts a slowdown on the errors' scale (grouping.Impact: people
 // in a day × 3 on key pages): slow visits per day × the page's weight.
 func impactOf(f finding, now time.Time, keyPages []string) float64 {
@@ -371,6 +393,18 @@ func numeric(f float64) pgtype.Numeric {
 	return n
 }
 
+// TitleFor is a slowdown's issue title for its mode.
+func TitleFor(mode, metric, route string) string {
+	switch mode {
+	case ModeServer:
+		return "The server is slow on " + route
+	case ModeSlow:
+		what := map[string]string{"LCP": "Loading is slow", "INP": "Responding to taps and clicks is slow", "CLS": "The layout jumps"}[metric]
+		return what + " on " + route
+	}
+	return Title(metric, route)
+}
+
 // Title is a slowdown's issue title.
 func Title(metric, route string) string {
 	v, _ := analytics.VitalByName(metric)
@@ -394,7 +428,7 @@ func open(ctx context.Context, pool *pgxpool.Pool, projectID int64, f finding, n
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
 		fp := Kind + ":" + f.metric + ":" + f.route
-		title := Title(f.metric, f.route)
+		title := TitleFor(f.mode, f.metric, f.route)
 		impact := numeric(impactOf(f, now, keyPages))
 		is, err := q.PerfIssueByFingerprint(ctx, db.PerfIssueByFingerprintParams{ProjectID: projectID, Fingerprint: fp})
 		reason := ""
@@ -431,7 +465,7 @@ func open(ctx context.Context, pool *pgxpool.Pool, projectID int64, f finding, n
 			}
 			// Keep the speed it was before it slowed down as the target: a
 			// partial fix followed by a new slowdown mustn't lower the bar.
-			if old, err := q.GetPerfRegression(ctx, is.ID); err == nil {
+			if old, err := q.GetPerfRegression(ctx, is.ID); err == nil && old.Mode == modeOf(f) {
 				f.base, f.baseN = old.BaselineP75, old.BaselineN
 			} else if !errors.Is(err, pgx.ErrNoRows) {
 				return err
@@ -443,7 +477,7 @@ func open(ctx context.Context, pool *pgxpool.Pool, projectID int64, f finding, n
 			IssueID: is.ID, ProjectID: projectID, Route: f.route, Metric: f.metric, Device: f.device,
 			BaselineP75: f.base, BaselineN: f.baseN, CurrentP75: f.cur, CurrentN: f.curN,
 			CurrentRelease: f.w.release, Since: ts(f.w.since), Element: culprit.element, Source: culprit.source,
-			Breakdown: breakdown, Now: ts(now),
+			Breakdown: breakdown, Now: ts(now), Mode: modeOf(f),
 		}); err != nil {
 			return err
 		}
@@ -505,16 +539,33 @@ func verifyProject(ctx context.Context, pool *pgxpool.Pool, projectID int64, rul
 		if is.ProjectID != projectID || !is.SuggestedAt.Valid {
 			continue
 		}
-		k := [3]string{is.Route, is.Device, is.Metric}
-		c, ok := current[k]
-		w := windows[k]
-		// Only data from after the prompt counts: a new release first seen
-		// since, or a date window that starts after it.
-		if !ok || !w.since.After(is.SuggestedAt.Time) {
-			continue
-		}
-		if rank(is.Metric, c) > rank(is.Metric, is.BaselineP75) && c-is.BaselineP75 >= Metrics[is.Metric]/2 {
-			continue // still slow
+		var w window
+		if is.Mode == ModeRegression {
+			k := [3]string{is.Route, is.Device, is.Metric}
+			c, ok := current[k]
+			w = windows[k]
+			// Only data from after the prompt counts: a new release first
+			// seen since, or a date window that starts after it.
+			if !ok || !w.since.After(is.SuggestedAt.Time) {
+				continue
+			}
+			if rank(is.Metric, c) > rank(is.Metric, is.BaselineP75) && c-is.BaselineP75 >= Metrics[is.Metric]/2 {
+				continue // still slow
+			}
+		} else {
+			// Slow or server-slow pages: fixed once enough measurements from
+			// after the prompt are back under the target.
+			c, n, err := rawStat(ctx, pool, projectID, is.Mode, is.Route, is.Metric, is.Device, is.SuggestedAt.Time)
+			if err != nil {
+				return err
+			}
+			need := int64(SlowMinVisits)
+			if is.Mode == ModeServer {
+				need = ServerMinVisits
+			}
+			if n < need || c > is.BaselineP75 {
+				continue
+			}
 		}
 		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 			tq := db.New(tx)

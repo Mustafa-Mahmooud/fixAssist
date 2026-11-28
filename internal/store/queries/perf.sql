@@ -23,16 +23,16 @@ where id = @id;
 
 -- name: UpsertPerfRegression :exec
 insert into perf_regressions (issue_id, project_id, route, metric, device, baseline_p75, baseline_n, current_p75, current_n,
-                              current_release, since, element, source, breakdown, detected_at, updated_at)
+                              current_release, since, element, source, breakdown, detected_at, updated_at, mode)
 values (@issue_id, @project_id, @route, @metric, @device, @baseline_p75, @baseline_n, @current_p75, @current_n,
-        @current_release, @since, @element, @source, @breakdown, @now, @now)
+        @current_release, @since, @element, @source, @breakdown, @now, @now, @mode)
 on conflict (issue_id) do update set
   route = excluded.route, metric = excluded.metric, device = excluded.device,
   baseline_p75 = excluded.baseline_p75, baseline_n = excluded.baseline_n,
   current_p75 = excluded.current_p75, current_n = excluded.current_n,
   current_release = excluded.current_release, since = excluded.since,
   element = excluded.element, source = excluded.source, breakdown = excluded.breakdown,
-  updated_at = excluded.updated_at;
+  updated_at = excluded.updated_at, mode = excluded.mode;
 
 -- name: GetPerfRegression :one
 select * from perf_regressions where issue_id = $1;
@@ -40,7 +40,7 @@ select * from perf_regressions where issue_id = $1;
 -- name: PerfIssuesToVerify :many
 -- Open slowdowns with a fix prompt: fixed once the page is fast again on
 -- data from after the prompt.
-select i.id, i.project_id, i.status, r.route, r.metric, r.device, r.baseline_p75,
+select i.id, i.project_id, i.status, r.route, r.metric, r.device, r.baseline_p75, r.mode,
   (select max(s.created_at) from fix_suggestions s where s.issue_id = i.id)::timestamptz as suggested_at
 from issues i join perf_regressions r on r.issue_id = i.id
 where i.kind = 'perf' and i.status in ('explained', 'verifying', 'open');

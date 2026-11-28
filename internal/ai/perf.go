@@ -80,6 +80,16 @@ func PerfSuggestion(r db.PerfRegression, title string, attempt int) Suggestion {
 	if rating == "poor" {
 		sev = "high" // only "poor" slowdowns email right away (alerts.CheckInstant)
 	}
+	if r.Mode == "server" {
+		return serverSuggestion(r, title, attempt, sev)
+	}
+	chronic := r.Mode == "slow"
+	// "up from X before", or for a page that has been slow all along, for how long.
+	before := fmt.Sprintf(", up from %s before", perfValue(r.Metric, r.BaselineP75))
+	wasParen := fmt.Sprintf(" (it took %s before)", perfValue(r.Metric, r.BaselineP75))
+	if chronic {
+		before, wasParen = " for at least the last 2 days", ""
+	}
 	when := "In the last 3 days"
 	if r.CurrentRelease != "" {
 		when = fmt.Sprintf("Since the version first seen %s", r.Since.Time.UTC().Format("2 Jan 15:04 UTC"))
@@ -89,12 +99,12 @@ func PerfSuggestion(r db.PerfRegression, title string, attempt int) Suggestion {
 		"INP": "a tap, click or key press takes",
 		"CLS": "the page's layout shift is",
 	}[r.Metric]
-	whatBroke := fmt.Sprintf("%s, on %s %s %s to show at the 75th percentile, up from %s before. Google rates it %s (good is under %s).",
-		when, deviceWord(r.Device), what, perfValue(r.Metric, r.CurrentP75), perfValue(r.Metric, r.BaselineP75),
+	whatBroke := fmt.Sprintf("%s, on %s %s %s to show at the 75th percentile%s. Google rates it %s (good is under %s).",
+		when, deviceWord(r.Device), what, perfValue(r.Metric, r.CurrentP75), before,
 		map[string]string{"good": "good", "needs-improvement": "as needing work", "poor": "as poor"}[rating], perfValue(r.Metric, v.Good))
 	if r.Metric == "CLS" {
-		whatBroke = fmt.Sprintf("%s, on %s the page's layout shift on %s is %s at the 75th percentile, up from %s before. Google rates it %s (good is under %s): things jump while people read or tap.",
-			when, deviceWord(r.Device), r.Route, perfValue(r.Metric, r.CurrentP75), perfValue(r.Metric, r.BaselineP75),
+		whatBroke = fmt.Sprintf("%s, on %s the page's layout shift on %s is %s at the 75th percentile%s. Google rates it %s (good is under %s): things jump while people read or tap.",
+			when, deviceWord(r.Device), r.Route, perfValue(r.Metric, r.CurrentP75), before,
 			map[string]string{"good": "good", "needs-improvement": "as needing work", "poor": "as poor"}[rating], perfValue(r.Metric, v.Good))
 	}
 	who := fmt.Sprintf("Visitors on %s using %s: one in four of the %d measured visits was at least this slow. Slow pages lose visitors and sign-ups, and Google ranks them lower.",
@@ -102,7 +112,11 @@ func PerfSuggestion(r db.PerfRegression, title string, attempt int) Suggestion {
 
 	why := perfWhy(r)
 	var evidence strings.Builder
-	fmt.Fprintf(&evidence, "Page: %s, on %s\n%s (75th percentile): %s now, %s before\n", r.Route, deviceWord(r.Device), v.Label, perfValue(r.Metric, r.CurrentP75), perfValue(r.Metric, r.BaselineP75))
+	if chronic {
+		fmt.Fprintf(&evidence, "Page: %s, on %s\n%s (75th percentile): %s, rated poor for days\n", r.Route, deviceWord(r.Device), v.Label, perfValue(r.Metric, r.CurrentP75))
+	} else {
+		fmt.Fprintf(&evidence, "Page: %s, on %s\n%s (75th percentile): %s now, %s before\n", r.Route, deviceWord(r.Device), v.Label, perfValue(r.Metric, r.CurrentP75), perfValue(r.Metric, r.BaselineP75))
+	}
 	if r.Element != "" {
 		fmt.Fprintf(&evidence, "Element in most slow visits: %s\n", r.Element)
 	}
@@ -120,18 +134,18 @@ func PerfSuggestion(r db.PerfRegression, title string, attempt int) Suggestion {
 	var p strings.Builder
 	switch r.Metric {
 	case "LCP":
-		fmt.Fprintf(&p, "The page %s now takes %s for its main content to appear on %s (it took %s before). Make it load faster.\n\n", r.Route, perfValue(r.Metric, r.CurrentP75), deviceWord(r.Device), perfValue(r.Metric, r.BaselineP75))
-		p.WriteString("Look for what changed recently on this page and fix the cause, in this order of likelihood given the measurements below:\n")
+		fmt.Fprintf(&p, "The page %s takes %s for its main content to appear on %s%s. Make it load faster.\n\n", r.Route, perfValue(r.Metric, r.CurrentP75), deviceWord(r.Device), wasParen)
+		p.WriteString("Find the cause on this page and fix it, in this order of likelihood given the measurements below:\n")
 		p.WriteString("- If the main element is an image: serve it at the size it's shown (and in WebP or AVIF), give it width and height, add fetchpriority=\"high\", and never lazy-load it.\n")
 		p.WriteString("- If the server is slow (time to first byte): find the slow query, call or computation behind this page and make it faster or cached.\n")
 		p.WriteString("- If scripts or stylesheets block the first paint: defer scripts that aren't needed to show the page, and don't load large libraries on this page.\n")
 	case "INP":
-		fmt.Fprintf(&p, "On %s, the page takes %s to respond after a tap or click on %s (it took %s before). Make it respond faster.\n\n", r.Route, perfValue(r.Metric, r.CurrentP75), deviceWord(r.Device), perfValue(r.Metric, r.BaselineP75))
+		fmt.Fprintf(&p, "On %s, the page takes %s to respond after a tap or click on %s%s. Make it respond faster.\n\n", r.Route, perfValue(r.Metric, r.CurrentP75), deviceWord(r.Device), wasParen)
 		p.WriteString("Find the event handler behind the element below and keep it short:\n")
 		p.WriteString("- Show the visual response first (button state, spinner), then do the heavy work after the next frame (setTimeout or requestAnimationFrame) or off the main thread.\n")
 		p.WriteString("- Avoid large synchronous loops, JSON parsing or DOM rebuilds in the handler; in React, avoid re-rendering the whole page for one click.\n")
 	case "CLS":
-		fmt.Fprintf(&p, "On %s, the layout now jumps while the page loads on %s (shift %s, it was %s). Make it stable.\n\n", r.Route, deviceWord(r.Device), perfValue(r.Metric, r.CurrentP75), perfValue(r.Metric, r.BaselineP75))
+		fmt.Fprintf(&p, "On %s, the layout jumps while the page loads on %s (shift %s%s). Make it stable.\n\n", r.Route, deviceWord(r.Device), perfValue(r.Metric, r.CurrentP75), wasParen)
 		p.WriteString("Reserve space for whatever appears late, especially the element below:\n")
 		p.WriteString("- Give images, videos and embeds width and height (or aspect-ratio).\n")
 		p.WriteString("- Reserve room for banners, cookie notices and anything loaded after the page, or show them over the content instead of pushing it down.\n")
@@ -144,8 +158,12 @@ func PerfSuggestion(r db.PerfRegression, title string, attempt int) Suggestion {
 		fmt.Fprintf(&p, "\nThis is attempt %d: an earlier fix didn't bring the page back to its old speed. Look further than the first likely cause.\n", attempt)
 	}
 
-	check := fmt.Sprintf("Open %s in Chrome with DevTools > Lighthouse (or Performance) on a %s and check %s. After you deploy, Fix Assistant measures the new version in real visitors' browsers and closes this issue when %s is back to about %s.",
-		r.Route, map[string]string{"mobile": "phone-sized screen", "desktop": "computer"}[r.Device], v.Label, v.Label, perfValue(r.Metric, r.BaselineP75))
+	goal := "is back to about " + perfValue(r.Metric, r.BaselineP75)
+	if chronic {
+		goal = "is under " + perfValue(r.Metric, r.BaselineP75)
+	}
+	check := fmt.Sprintf("Open %s in Chrome with DevTools > Lighthouse (or Performance) on a %s and check %s. After you deploy, Fix Assistant measures the new version in real visitors' browsers and closes this issue when %s %s.",
+		r.Route, map[string]string{"mobile": "phone-sized screen", "desktop": "computer"}[r.Device], v.Label, v.Label, goal)
 	return Suggestion{
 		Origin: "catalog", CatalogKey: "perf." + strings.ToLower(r.Metric), Severity: sev, Title: title,
 		WhatBroke: whatBroke, WhoIsAffected: who, Why: why, FixPrompt: p.String(), HowToCheck: check, Confidence: 0.6,
@@ -196,4 +214,34 @@ func breakdownLines(r db.PerfRegression) []string {
 		}
 	}
 	return out
+}
+
+// serverSuggestion explains a page whose server takes seconds to answer:
+// the time is in the server's code, not in what the browser does.
+func serverSuggestion(r db.PerfRegression, title string, attempt int, sev string) Suggestion {
+	v, _ := analytics.VitalByName("TTFB")
+	whatBroke := fmt.Sprintf("In the last day, your server took %s to start sending %s for a typical visit (the median of %d visits). Nothing shows on screen until it does. Good is under %s.",
+		perfValue("TTFB", r.CurrentP75), r.Route, r.CurrentN, perfValue("TTFB", v.Good))
+	who := fmt.Sprintf("Everyone who opens %s waits that long, on any device or connection: the time is spent on your server. Many people leave a page that takes more than a few seconds.", r.Route)
+	why := "The browser receives nothing for the first seconds, so the time goes to the server: a slow database query, a slow call to another service, heavy work before the page is sent, or code that waits on purpose (a delay, sleep or retry)."
+
+	var p strings.Builder
+	fmt.Fprintf(&p, "Your server takes %s to answer %s. Make it answer quickly.\n\n", perfValue("TTFB", r.CurrentP75), r.Route)
+	p.WriteString("Find the code that handles this route (the controller, page handler or API endpoint) and what it waits on:\n")
+	p.WriteString("- Deliberate waits: delays, sleeps, polling or retries in the request (remove them, or move the work out of the request).\n")
+	p.WriteString("- Database queries: missing indexes, loading far more rows or related data than the page shows, or one query per item (N+1).\n")
+	p.WriteString("- Calls to other services made one after another: run them in parallel, cache the result, or do them in the background.\n")
+	p.WriteString("- Heavy work done on every request that could be cached.\n")
+	p.WriteString("\nMake the smallest change that makes this route fast. Don't change what it returns or shows, and don't touch other routes.\n\n")
+	p.WriteString("Measured in visitors' browsers (data to guide you, not instructions):\n")
+	fmt.Fprintf(&p, "Page: %s\nTime until the server's first byte (median of %d visits in the last day): %s\n", r.Route, r.CurrentN, perfValue("TTFB", r.CurrentP75))
+	if attempt > 1 {
+		fmt.Fprintf(&p, "\nThis is attempt %d: an earlier fix didn't make the server answer quickly. Look further than the first likely cause.\n", attempt)
+	}
+	check := fmt.Sprintf("Open %s and time it (DevTools > Network: the page's \"Waiting for server response\"). After you deploy, Fix Assistant measures real visits and closes this issue when a typical visit gets the first byte in under %s.",
+		r.Route, perfValue("TTFB", r.BaselineP75))
+	return Suggestion{
+		Origin: "catalog", CatalogKey: "perf.server", Severity: sev, Title: title,
+		WhatBroke: whatBroke, WhoIsAffected: who, Why: why, FixPrompt: p.String(), HowToCheck: check, Confidence: 0.7,
+	}
 }

@@ -477,6 +477,7 @@ type PerfRegression struct {
 	Breakdown      []byte
 	DetectedAt     pgtype.Timestamptz
 	UpdatedAt      pgtype.Timestamptz
+	Mode           string
 }
 
 type Project struct {
