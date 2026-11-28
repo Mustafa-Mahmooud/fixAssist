@@ -165,7 +165,7 @@
     {{if .CoreDone}}{{template "mascot" "cheer"}}<span class="onb-title"><b>You're set up!</b> <span class="muted small">{{if .Extras}}{{.Extras}} optional {{if eq .Extras 1}}extra{{else}}extras{{end}} when you're ready{{else}}Everything is connected{{end}}</span></span>
     {{else}}{{template "mascot" "wave"}}<span class="onb-title"><b>Getting started</b> <span class="muted small">{{.Done}} of {{.Of}} done</span></span>
       <span class="meter" aria-hidden="true"><span style="width: {{pct .Done .Of}}%"></span></span>{{end}}
-    <i class="ico ico-arrow onb-chevron" aria-hidden="true"></i>
+
   </summary>
   {{$core := not .CoreDone}}
   <div class="onb-done">{{range .Steps}}{{if and .Done (or (not .Optional) (not $core))}}<span class="chip">✓ {{.Title}}</span>{{end}}{{end}}</div>
