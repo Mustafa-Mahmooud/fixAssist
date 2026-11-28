@@ -2,35 +2,18 @@
 <div class="hero">
   {{template "mascot" "wave"}}
   <h1>Fix <span class="gold">Assistant</span></h1>
-  {{if not .Data.Sent}}<p class="muted">Plain-language fixes for the errors in your app. Sign in, or create an account, in one step. No password needed.</p>{{end}}
+  <p class="muted">Plain-language fixes for the errors in your app. Sign in, or create an account, in one step. No password needed.</p>
 </div>
-{{if .Data.Sent}}
-  <div class="card">
-    <p class="status-line"><span class="dot ok"></span><b>Check your email.</b></p>
-    <p class="muted">We sent a sign-in link to <b>{{.Data.Email}}</b>. It works once and expires in 15 minutes. Can't find it? Look in your spam folder.</p>
-  </div>
-  <p class="small"><a href="/login">← Use a different email</a></p>
+{{if .Error}}<p class="flash error" role="alert">{{.Error}}</p>{{end}}
+{{if .Data.GitHub}}
+<div class="card">
+  <a class="button github" href="/auth/github">Sign in with GitHub</a>
+  <p class="muted small" style="margin-bottom:0">We only read your GitHub name and verified email. No access to your code unless you connect a repository later.</p>
+</div>
 {{else}}
-  {{if .Error}}<p class="flash error" role="alert">{{.Error}}</p>{{end}}
-  {{if .Data.GitHub}}
-  <div class="card">
-    <a class="button github" href="/auth/github">Sign in with GitHub</a>
-    <p class="muted small" style="margin-bottom:0">We only read your GitHub name and verified email. No access to your code unless you connect a repository later.</p>
-  </div>
-  {{end}}
-  {{if .Data.EmailOff}}
-    <div class="card">
-      <p><b>Sign-in by email isn't switched on yet.</b></p>
-      <p class="muted">{{if .Data.GitHub}}Use GitHub above, or ask{{else}}Ask{{end}} the Fix Assistant team for your personal sign-in link. It works once and is valid for 3 days.</p>
-    </div>
-  {{else}}
-    {{if .Data.GitHub}}<p class="muted small or">or with your email</p>{{end}}
-    <form method="post" action="/login" class="card">
-      <label for="email" style="margin-top:0">Email</label>
-      <input id="email" type="email" name="email" value="{{.Data.Email}}" autocomplete="email" placeholder="you@example.com" required{{if not .Data.GitHub}} autofocus{{end}}>
-      <p class="muted small">We'll email you a link. Click it to sign in.</p>
-      <p style="margin-bottom:0"><button type="submit" data-busy="Sending…">Email me a sign-in link</button></p>
-    </form>
-  {{end}}
+<div class="card">
+  <p><b>Sign-in with GitHub isn't switched on yet.</b></p>
+  <p class="muted">Ask the Fix Assistant team for your personal sign-in link. It works once and is valid for 3 days.</p>
+</div>
 {{end}}
 {{end}}

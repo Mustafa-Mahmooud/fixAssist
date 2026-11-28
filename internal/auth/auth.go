@@ -24,9 +24,7 @@ import (
 
 // FDR auth parameters.
 const (
-	TokenTTL        = 15 * time.Minute
-	SessionTTL      = 30 * 24 * time.Hour
-	MaxLinksPerHour = 5
+	SessionTTL = 30 * 24 * time.Hour
 	// Sessions are extended when less than this much of their life is left
 	// unused, so active users stay signed in (sliding expiry) without a write
 	// on every request.
@@ -36,9 +34,8 @@ const (
 
 // Errors returned to the web layer.
 var (
-	ErrBadEmail    = errors.New("please enter a valid email address")
-	ErrRateLimited = errors.New("too many sign-in links requested; try again in an hour")
-	ErrBadToken    = errors.New("this sign-in link is invalid, expired or already used")
+	ErrBadEmail = errors.New("please enter a valid email address")
+	ErrBadToken = errors.New("this sign-in link is invalid, expired or already used")
 )
 
 // Service issues links and sessions.
@@ -96,42 +93,6 @@ func NormalizeEmail(raw string) (string, error) {
 		return "", ErrBadEmail
 	}
 	return strings.ToLower(a.Address), nil
-}
-
-// RequestLink emails a single-use sign-in link (sign-up and sign-in are the
-// same flow; the account is created when the link is used).
-func (s *Service) RequestLink(ctx context.Context, rawEmail string) error {
-	email, err := NormalizeEmail(rawEmail)
-	if err != nil {
-		return err
-	}
-	q := db.New(s.Pool)
-	n, err := q.CountRecentLoginTokens(ctx, db.CountRecentLoginTokensParams{Lower: email, CreatedAt: ts(s.now().Add(-time.Hour))})
-	if err != nil {
-		return err
-	}
-	if n >= MaxLinksPerHour {
-		return ErrRateLimited
-	}
-	link, err := s.issue(ctx, email, TokenTTL)
-	if err != nil {
-		return err
-	}
-	return s.Sender.Send(ctx, alerts.Message{
-		To:      email,
-		Subject: "Your Fix Assistant sign-in link",
-		Text: fmt.Sprintf("Click to sign in to Fix Assistant:\n\n%s\n\nThe link works once and expires in %d minutes. If you didn't ask for it, ignore this email.\n",
-			link, int(TokenTTL.Minutes())),
-		HTML: alerts.RenderHTML(alerts.Email{
-			Preheader: fmt.Sprintf("Your sign-in link. It works once and expires in %d minutes.", int(TokenTTL.Minutes())),
-			Heading:   "Sign in to Fix Assistant",
-			Paras:     []string{"Click the button below to sign in. No password needed."},
-			Buttons:   []alerts.Button{{Label: "Sign in", URL: link}},
-			Note: fmt.Sprintf("The link works once and expires in %d minutes. If you didn't ask for it, you can safely ignore this email.",
-				int(TokenTTL.Minutes())),
-			Footer: "Sent to " + email + " because someone asked to sign in with this address.",
-		}),
-	})
 }
 
 func (s *Service) issue(ctx context.Context, email string, ttl time.Duration) (string, error) {
@@ -201,7 +162,7 @@ func (s *Service) UseLink(ctx context.Context, token string) (int64, error) {
 
 // ErrGitHubConflict: the email's account is already linked to another
 // GitHub user, so this one can't take it over.
-var ErrGitHubConflict = errors.New("this email's account is linked to a different GitHub account; sign in with your email link instead")
+var ErrGitHubConflict = errors.New("this email's account is linked to a different GitHub account; sign in with that GitHub account instead")
 
 // SignInGitHub returns the account for a GitHub user, by GitHub id first,
 // then by the verified email GitHub returned (linking the two), else a new

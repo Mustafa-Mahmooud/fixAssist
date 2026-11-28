@@ -64,7 +64,6 @@ func (a *App) Register(mux *http.ServeMux) {
 	mux.Handle("GET /static/", staticHandler())
 	mux.HandleFunc("GET /login", a.loginPage)
 	mux.HandleFunc("GET /privacy", a.privacyPage)
-	mux.HandleFunc("POST /login", a.loginSubmit)
 	mux.HandleFunc("GET /auth/magic", a.magicPage)
 	mux.HandleFunc("GET /auth/github", a.githubSignInStart)
 	mux.HandleFunc("GET /auth/github/callback", a.githubSignInCallback)
@@ -178,38 +177,12 @@ func (a *App) signedIn(next http.HandlerFunc) http.Handler {
 // --- auth pages ---------------------------------------------------------
 
 type loginData struct {
-	Email    string
-	Sent     bool
-	EmailOff bool
-	GitHub   bool // "Sign in with GitHub" is available
+	GitHub bool // "Sign in with GitHub" is available; without it the page asks for an operator-issued link
 }
 
 func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
 	securityHeaders(w)
-	a.render(w, 200, "login", page{Title: "Sign in", Data: loginData{GitHub: a.GitHub != nil, EmailOff: a.EmailOff}})
-}
-
-func (a *App) loginSubmit(w http.ResponseWriter, r *http.Request) {
-	securityHeaders(w)
-	if a.EmailOff {
-		a.render(w, http.StatusServiceUnavailable, "login", page{Title: "Sign in", Data: loginData{GitHub: a.GitHub != nil, EmailOff: true}})
-		return
-	}
-	email := r.PostFormValue("email")
-	err := a.Auth.RequestLink(r.Context(), email)
-	switch {
-	case errors.Is(err, auth.ErrBadEmail), errors.Is(err, auth.ErrRateLimited):
-		status := http.StatusBadRequest
-		if errors.Is(err, auth.ErrRateLimited) {
-			status = http.StatusTooManyRequests
-		}
-		a.render(w, status, "login", page{Title: "Sign in", Error: err.Error(), Data: loginData{GitHub: a.GitHub != nil, Email: email}})
-	case err != nil:
-		a.Log.Error("request link", "err", err)
-		a.render(w, 500, "login", page{Title: "Sign in", Error: "We couldn't send the email. Please try again.", Data: loginData{GitHub: a.GitHub != nil, Email: email}})
-	default:
-		a.render(w, 200, "login", page{Title: "Check your email", Data: loginData{GitHub: a.GitHub != nil, Email: email, Sent: true}})
-	}
+	a.render(w, 200, "login", page{Title: "Sign in", Data: loginData{GitHub: a.GitHub != nil}})
 }
 
 func (a *App) magicPage(w http.ResponseWriter, r *http.Request) {

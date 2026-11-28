@@ -55,7 +55,7 @@ In the project: **Add new > Service > Combined service** (it builds and runs).
 Deploy. The first build takes a few minutes. When it's live:
 
 1. Open `https://…code.run/healthz`. It should say `ok`.
-2. Open `https://…code.run/login`, enter your email, and click the link that arrives by email.
+2. Open `https://…code.run/login` and click **Sign in with GitHub** (it needs the `GITHUB_APP_*` and `GITHUB_CLIENT_*` variables). Without GitHub set up, run `app admin login-link -email you@example.com` in the service's shell and open the link it prints.
 3. Create the project, then install the snippet from **Setup**. The address never changes now.
 
 ## Updating: automatic deploys from GitHub
