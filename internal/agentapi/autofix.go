@@ -188,7 +188,8 @@ func AutofixPrompt(project string, v IssueView, hint string) string {
 	b.WriteString("4. Don't edit .github/, CI or deployment configuration, lock files, or .env files.\n")
 	b.WriteString("5. You can read, search and edit files in this repository, nothing else (no shell). The daemon runs the tests after you finish, so keep existing tests passing; add a test for this error if it's simple to do.\n")
 	b.WriteString("6. When you're done, end your reply with one line: SUMMARY: <what you changed and why, in a sentence or two>. If you can't find a safe fix, change nothing and end with: CANNOT_FIX: <why>.\n")
-	b.WriteString("7. If the code that raises this error isn't in this repository at all (no file has its route, its message or the functions in its stack), change nothing and end with: CANNOT_FIX: " + autofix.NotInRepoTag + ": <the routes, messages and names you searched for>.\n\n")
+	b.WriteString("7. If the code that raises this error isn't in this repository at all (no file has its route, its message or the functions in its stack), change nothing and end with: CANNOT_FIX: " + autofix.NotInRepoTag + ": <the routes, messages and names you searched for>.\n")
+	b.WriteString("8. If the code raises this error on purpose and is working as intended (a test button or test endpoint, a deliberate check), change nothing and end with: CANNOT_FIX: " + autofix.OnPurposeTag + ": <where it is raised and why, in a sentence>.\n\n")
 	if hint = strings.TrimSpace(hint); hint != "" {
 		fmt.Fprintf(&b, "The app's owner adds this note for this run. It's theirs, not a visitor's, so use it:\n%s\n\n", fence(hint))
 	}

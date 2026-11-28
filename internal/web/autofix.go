@@ -199,6 +199,20 @@ func (a *App) startAutofix(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Turn auto-fix on in Setup first.", http.StatusConflict)
 		return
 	}
+	// after is the run the page showed. A newer one means this press is a
+	// second click or comes from a page that hadn't caught up: show the
+	// newer run instead of starting yet another.
+	if after, err := strconv.ParseInt(r.PostFormValue("after"), 10, 64); err == nil {
+		latest, err := db.New(a.Pool).LatestAutofixRun(r.Context(), is.ID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			a.fail(w, err)
+			return
+		}
+		if err == nil && latest.ID != after {
+			a.backToIssue(w, r, p.ID, is.ID)
+			return
+		}
+	}
 	if _, err := autofix.Start(r.Context(), a.Pool, p.ID, is.ID, sessionFrom(r).UserID, r.PostFormValue("hint"), time.Now()); err != nil && !errors.Is(err, autofix.ErrNotAllowed) {
 		a.fail(w, err)
 		return
