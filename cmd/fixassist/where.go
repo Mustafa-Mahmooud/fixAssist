@@ -111,7 +111,21 @@ func (w *worker) failNotInRepo(ctx context.Context, t *Task, e errNotInRepo, rem
 // looked in <where>"; where is whereLooked's sentence.
 func notInRepoMessage(searched, where string) string {
 	msg := "It looked in " + where
-	if s := strings.TrimRight(strings.TrimSpace(searched), ". "); s != "" {
+	s := strings.TrimRight(strings.TrimSpace(searched), ". ")
+	// The agent often writes a whole sentence ("I searched for ..."): drop
+	// its lead-in so the message doesn't read "It searched for I searched for".
+	for _, lead := range []string{"I searched for ", "I looked for ", "Searched for ", "Looked for "} {
+		if len(s) >= len(lead) && strings.EqualFold(s[:len(lead)], lead) {
+			s = strings.TrimSpace(s[len(lead):])
+			break
+		}
+	}
+	switch {
+	case s == "":
+	case strings.HasPrefix(s, "I "):
+		// Some other first-person sentence: quote it as the agent's own words.
+		msg = "The agent says: " + clip(s, 600) + ". " + msg
+	default:
 		msg = "It searched for " + clip(s, 600) + ". " + msg
 	}
 	return msg
