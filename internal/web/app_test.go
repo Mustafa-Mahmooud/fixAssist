@@ -94,23 +94,21 @@ func body(t *testing.T, resp *http.Response) string {
 var reToken = regexp.MustCompile(`/auth/magic\?token=([A-Za-z0-9_-]+)`)
 var reCSRF = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
 
-// signIn runs the whole magic-link flow and returns a signed-in client + CSRF token.
+// signIn signs in with an operator-issued link (GitHub is the only sign-in
+// on the login page) and returns a signed-in client + CSRF token.
 func (f *fixture) signIn(t *testing.T, email string) (*http.Client, string) {
 	t.Helper()
 	c := client(t)
-	resp, err := c.PostForm(f.srv.URL+"/login", url.Values{"email": {email}})
+	link, err := f.authSv.AdminLink(context.Background(), email)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if b := body(t, resp); resp.StatusCode != 200 || !strings.Contains(b, "Check your email") {
-		t.Fatalf("login: %d %s", resp.StatusCode, b)
-	}
-	m := reToken.FindStringSubmatch(f.mail.last().Text)
+	m := reToken.FindStringSubmatch(link)
 	if m == nil {
-		t.Fatalf("no link in email: %q", f.mail.last().Text)
+		t.Fatalf("no token in link: %q", link)
 	}
 	// GET shows a confirm button and does not consume the token (link scanners).
-	resp, _ = c.Get(f.srv.URL + "/auth/magic?token=" + m[1])
+	resp, _ := c.Get(f.srv.URL + "/auth/magic?token=" + m[1])
 	if b := body(t, resp); !strings.Contains(b, `value="`+m[1]+`"`) {
 		t.Fatalf("magic page: %s", b)
 	}
@@ -268,28 +266,26 @@ func TestSignInAndProjects(t *testing.T) {
 	}
 }
 
-func TestLoginRateLimitAndExpiry(t *testing.T) {
+func TestLoginIsGitHubOnly(t *testing.T) {
 	f := setup(t)
 	c := client(t)
-	for i := 0; i < auth.MaxLinksPerHour; i++ {
-		resp, _ := c.PostForm(f.srv.URL+"/login", url.Values{"email": {"a@example.com"}})
-		body(t, resp)
+	resp, _ := c.Get(f.srv.URL + "/login")
+	if b := body(t, resp); strings.Contains(b, `name="email"`) || strings.Contains(b, "Email me") {
+		t.Error("the login page still offers email sign-in")
 	}
-	resp, _ := c.PostForm(f.srv.URL+"/login", url.Values{"email": {"A@example.com"}})
-	if b := body(t, resp); resp.StatusCode != 429 || !strings.Contains(b, "too many") {
-		t.Errorf("6th link: %d", resp.StatusCode)
-	}
-	resp, _ = c.PostForm(f.srv.URL+"/login", url.Values{"email": {"not-an-email"}})
-	if body(t, resp); resp.StatusCode != 400 {
-		t.Errorf("bad email: %d", resp.StatusCode)
+	// Nothing sends sign-in emails any more.
+	resp, _ = c.PostForm(f.srv.URL+"/login", url.Values{"email": {"a@example.com"}})
+	if body(t, resp); resp.StatusCode == http.StatusOK || len(f.mail.sent) != 0 {
+		t.Errorf("POST /login: %d, %d emails", resp.StatusCode, len(f.mail.sent))
 	}
 
-	// An expired link is rejected.
-	past := &auth.Service{Pool: f.pool, Sender: f.mail, BaseURL: f.srv.URL, Now: func() time.Time { return time.Now().Add(-time.Hour) }}
-	if err := past.RequestLink(context.Background(), "late@example.com"); err != nil {
+	// An expired operator link is rejected.
+	past := &auth.Service{Pool: f.pool, BaseURL: f.srv.URL, Now: func() time.Time { return time.Now().Add(-auth.AdminLinkTTL - time.Hour) }}
+	link, err := past.AdminLink(context.Background(), "late@example.com")
+	if err != nil {
 		t.Fatal(err)
 	}
-	tok := reToken.FindStringSubmatch(f.mail.last().Text)[1]
+	tok := reToken.FindStringSubmatch(link)[1]
 	if _, err := f.authSv.UseLink(context.Background(), tok); err != auth.ErrBadToken {
 		t.Errorf("expired link: err = %v", err)
 	}
@@ -310,12 +306,9 @@ func TestEmailOffUsesOperatorLinks(t *testing.T) {
 
 	c := client(t)
 	resp, _ := c.Get(srv.URL + "/login")
-	if b := body(t, resp); !strings.Contains(b, "switched on yet") || strings.Contains(b, `name="email"`) {
-		t.Errorf("login page with email off: %s", b)
-	}
-	resp, _ = c.PostForm(srv.URL+"/login", url.Values{"email": {"x@example.com"}})
-	if body(t, resp); resp.StatusCode != http.StatusServiceUnavailable || len(f.mail.sent) != 0 {
-		t.Errorf("POST /login with email off: %d, %d emails", resp.StatusCode, len(f.mail.sent))
+	// No GitHub sign-in configured: the page asks for an operator's link.
+	if b := body(t, resp); !strings.Contains(b, "switched on yet") || !strings.Contains(b, "personal sign-in link") || strings.Contains(b, "/auth/github") {
+		t.Errorf("login page without GitHub: %s", b)
 	}
 
 	link, err := as.AdminLink(context.Background(), "Partner@Example.com")

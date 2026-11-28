@@ -106,7 +106,7 @@ func usage() {
   app admin list-projects
   app admin rotate-key --project ID
   app admin set-quota --project ID --quota N
-  app admin login-link --email EMAIL      (when EMAIL_MODE=off)
+  app admin login-link --email EMAIL      (for someone who can't use GitHub)
   app admin test-email --to EMAIL        (send one test email with the configured sender)
   app spike-capture [--out=DIR] [--addr=127.0.0.1:8787]
   app eval [--agent lovable] [--show NAME|all] [--model-url URL --model-name NAME [--min-pass 0.6]]

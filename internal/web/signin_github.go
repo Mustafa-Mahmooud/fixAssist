@@ -45,14 +45,14 @@ func (a *App) githubSignInCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	fail := func(status int, msg string) {
-		a.render(w, status, "login", page{Title: "Sign in", Error: msg, Data: loginData{EmailOff: a.EmailOff, GitHub: true}})
+		a.render(w, status, "login", page{Title: "Sign in", Error: msg, Data: loginData{GitHub: true}})
 	}
 	nonce, _ := r.Cookie(oauthCookie)
 	http.SetCookie(w, &http.Cookie{Name: oauthCookie, Value: "", Path: "/auth/github", MaxAge: -1,
 		HttpOnly: true, Secure: a.secureCookies(), SameSite: http.SameSiteLaxMode})
 	q := r.URL.Query()
 	if q.Get("error") != "" {
-		fail(http.StatusOK, "GitHub sign-in was cancelled. You can try again, or use an email link.")
+		fail(http.StatusOK, "GitHub sign-in was cancelled. You can try again.")
 		return
 	}
 	parts, ok := a.checkState(q.Get("state"), "login")
@@ -62,7 +62,7 @@ func (a *App) githubSignInCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := a.GitHub.SignIn(r.Context(), q.Get("code"), a.githubCallbackURL())
 	if errors.Is(err, github.ErrNoVerifiedEmail) {
-		fail(http.StatusOK, "Your GitHub account has no verified email address. Verify one on GitHub, or sign in with an email link.")
+		fail(http.StatusOK, "Your GitHub account has no verified email address. Verify one on GitHub (Settings → Emails), then try again.")
 		return
 	}
 	if err != nil {
@@ -72,7 +72,7 @@ func (a *App) githubSignInCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	userID, err := a.Auth.SignInGitHub(r.Context(), user.ID, user.Email)
 	if errors.Is(err, auth.ErrGitHubConflict) {
-		fail(http.StatusConflict, "The account for "+user.Email+" is linked to a different GitHub account. Sign in with an email link instead.")
+		fail(http.StatusConflict, "The account for "+user.Email+" is linked to a different GitHub account. Sign in with that GitHub account, or ask the Fix Assistant team for a sign-in link.")
 		return
 	}
 	if err != nil {
@@ -89,7 +89,7 @@ func (a *App) githubSignInCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/projects", http.StatusSeeOther)
 }
 
-// startSession signs the browser in (email link or GitHub).
+// startSession signs the browser in (GitHub, or an operator-issued link).
 func (a *App) startSession(w http.ResponseWriter, r *http.Request, userID int64) error {
 	cookie, err := a.Auth.CreateSession(r.Context(), userID)
 	if err != nil {
