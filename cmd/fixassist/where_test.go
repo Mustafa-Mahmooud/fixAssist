@@ -114,6 +114,16 @@ func TestNotInRepoMessage(t *testing.T) {
 	if got := notInRepoMessage("  ", "origin/main."); got != "It looked in origin/main." {
 		t.Errorf("nothing searched: %s", got)
 	}
+	// The agent's own "I searched for" isn't repeated (run 31 on 2026-11-28).
+	for in, want := range map[string]string{
+		"I searched for the route `/x` (also \"x\").": "It searched for the route `/x` (also \"x\"). It looked in origin/main.",
+		"searched for Foo.":                           "It searched for Foo. It looked in origin/main.",
+		"I grepped every controller.":                 "The agent says: I grepped every controller. It looked in origin/main.",
+	} {
+		if got := notInRepoMessage(in, "origin/main."); got != want {
+			t.Errorf("%q:\ngot  %s\nwant %s", in, got, want)
+		}
+	}
 }
 
 func TestClipKeepsCharacters(t *testing.T) {
