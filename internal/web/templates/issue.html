@@ -192,8 +192,8 @@
     </div>
     {{end}}
   {{end}}{{else}}
-    {{$failed := false}}
-    {{with $af.Run}}{{if eq .State "failed"}}{{$failed = true}}{{end}}
+    {{$failed := false}}{{$onPurpose := false}}
+    {{with $af.Run}}{{if eq .State "failed"}}{{$failed = true}}{{if eq .FailReason "on_purpose"}}{{$onPurpose = true}}{{end}}{{end}}
       {{if eq .FailReason "not_in_repo"}}
       <div class="mascot-inline">{{template "mascot" "oops"}}<p class="status-line" style="margin:0"><span class="dot bad"></span><b>Auto-fix couldn't find the code behind this error</b></p></div>
       <p class="muted small">{{.Error}}</p>
@@ -204,6 +204,16 @@
         <li>The error comes from a different app, a library or an outside service.</li>
       </ul>
       <p class="muted small">Push the code or change the branch, then try again. If you know where it is, tell the agent below.</p>
+      {{else if eq .FailReason "on_purpose"}}
+      <div class="mascot-inline">{{template "mascot" "oops"}}<p class="status-line" style="margin:0"><b>Auto-fix says this error is raised on purpose</b></p></div>
+      <p class="muted small">{{.Error}}</p>
+      <p class="muted small">So it changed nothing. If this is a test error, ignore the issue: it moves to the Ignored tab and stops sending alerts. If it really is a bug, tell the agent below why, and try again.</p>
+      {{if and (ne $i.Status "ignored") (not $.Session.StaffView)}}
+      <form method="post" action="/projects/{{$p.ID}}/issues/{{$i.ID}}/status" style="margin:.5rem 0 1rem">
+        <input type="hidden" name="csrf" value="{{$csrf}}">
+        <button name="status" value="ignored">Ignore this issue</button>
+      </form>
+      {{end}}
       {{else}}
       {{if eq .State "merged"}}<div class="mascot-inline">{{template "mascot" "cheer"}}<p class="muted small" style="margin:0"><b>Fixed and merged.</b> Last auto-fix: {{autofixState .State}}{{if .PrUrl}} (<a href="{{.PrUrl}}" rel="noopener">pull request</a>){{end}}.</p></div>{{else if eq .State "failed"}}<div class="mascot-inline">{{template "mascot" "oops"}}<p class="muted small" style="margin:0"><b>That didn't work this time.</b> Last auto-fix: {{autofixState .State}}{{if .PrUrl}} (<a href="{{.PrUrl}}" rel="noopener">pull request</a>){{end}}{{if .Error}}. {{.Error}}{{end}}</p></div>{{else}}
       <p class="muted small">Last auto-fix: {{autofixState .State}}{{if .PrUrl}} (<a href="{{.PrUrl}}" rel="noopener">pull request</a>){{end}}{{if .Error}}. {{.Error}}{{end}}</p>
@@ -215,8 +225,9 @@
       {{if not $.Session.StaffView}}
       <form method="post" action="/projects/{{$p.ID}}/issues/{{$i.ID}}/autofix">
         <input type="hidden" name="csrf" value="{{$csrf}}">
+        <input type="hidden" name="after" value="{{with $af.Run}}{{.ID}}{{else}}0{{end}}">
         <details{{if $failed}} open{{end}}>
-          <summary>{{if $failed}}Tell the agent where to look{{else}}Add a note for the agent{{end}}</summary>
+          <summary>{{if $onPurpose}}Tell the agent why it's a bug{{else if $failed}}Tell the agent where to look{{else}}Add a note for the agent{{end}}</summary>
           <label for="autofix-hint" class="muted small">Optional. For example: “It's in Controllers/LearningErrors.cs” or “The form is in src/pages/Signup.tsx”.</label>
           <textarea id="autofix-hint" name="hint" rows="3" maxlength="{{$af.MaxHint}}"></textarea>
         </details>

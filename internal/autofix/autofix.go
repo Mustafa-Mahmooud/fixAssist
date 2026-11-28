@@ -195,11 +195,18 @@ func Held(ctx context.Context, q *db.Queries, projectID int64) (string, error) {
 }
 
 // Why a run failed, when it's known.
-const FailNotInRepo = "not_in_repo" // the agent didn't find the code that raises the error
+const (
+	FailNotInRepo = "not_in_repo" // the agent didn't find the code that raises the error
+	FailOnPurpose = "on_purpose"  // the error is raised deliberately (a test button): nothing to fix
+)
 
-// NotInRepoTag is how the agent says so: the prompt asks it to end with
-// "CANNOT_FIX: NOT_IN_REPO: <what it looked for>".
-const NotInRepoTag = "NOT_IN_REPO"
+// How the agent says so: the prompt asks it to end with
+// "CANNOT_FIX: NOT_IN_REPO: <what it looked for>" or
+// "CANNOT_FIX: ON_PURPOSE: <where and why>".
+const (
+	NotInRepoTag = "NOT_IN_REPO"
+	OnPurposeTag = "ON_PURPOSE"
+)
 
 // ValidBranch says whether name is safe to hand the daemon as the branch to
 // fix from. It reaches git and gh on the founder's computer as an
@@ -407,18 +414,25 @@ func MarkMerged(ctx context.Context, pool *pgxpool.Pool, projectID, runID, token
 // MarkFailed ends a run the daemon couldn't finish.
 //
 // kind is why, when the daemon knows (FailNotInRepo), or "". Daemons older
-// than 0.3.0 don't send it but pass the agent's words on, so the tag the
-// prompt asks for is also recognized in the message.
+// than 0.3.0 don't send it, and none sends FailOnPurpose: they pass the
+// agent's words on, so the tags the prompt asks for are recognized in the
+// message.
 func MarkFailed(ctx context.Context, pool *pgxpool.Pool, projectID, runID int64, reason, kind string) error {
 	if reason = strings.TrimSpace(reason); reason == "" {
 		reason = "The agent couldn't fix it."
 	}
-	if kind != FailNotInRepo {
+	if kind != FailNotInRepo && kind != FailOnPurpose {
 		kind = ""
 	}
-	if i := strings.Index(reason, NotInRepoTag); i >= 0 {
-		kind = FailNotInRepo
-		reason = strings.TrimSpace(reason[:i] + strings.TrimLeft(reason[i+len(NotInRepoTag):], " :"))
+	for tag, k := range map[string]string{NotInRepoTag: FailNotInRepo, OnPurposeTag: FailOnPurpose} {
+		if i := strings.Index(reason, tag); i >= 0 {
+			kind = k
+			reason = strings.TrimSpace(reason[:i] + strings.TrimLeft(reason[i+len(tag):], " :"))
+		}
+	}
+	if kind == FailOnPurpose {
+		// The page has its own heading; keep only the agent's explanation.
+		reason = strings.TrimSpace(strings.TrimPrefix(reason, "The agent couldn't find a safe fix:"))
 	}
 	_, err := db.New(pool).SetAutofixFailed(ctx, db.SetAutofixFailedParams{ID: runID, ProjectID: projectID, Error: clip(reason, 1000), FailReason: kind})
 	if errors.Is(err, pgx.ErrNoRows) {

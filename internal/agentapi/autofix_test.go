@@ -426,6 +426,17 @@ func TestAutofixNotInRepoAndRetry(t *testing.T) {
 	if r := f.run(run3.ID); r.FailReason != "" {
 		t.Errorf("unknown reason stored: %q", r.FailReason)
 	}
+	// The error is raised on purpose (a test button): the prompt asks for
+	// the tag, and the daemon passes the agent's words on.
+	run4, _ := autofix.Start(ctx, f.pool, f.pid, issue, 0, "", time.Now())
+	task = f.claim(f.token)
+	if prompt, _ := task["prompt"].(string); !strings.Contains(prompt, "CANNOT_FIX: ON_PURPOSE:") {
+		t.Error("the prompt doesn't ask for ON_PURPOSE")
+	}
+	f.event(f.token, run4.ID, map[string]any{"event": "failed", "message": "The agent couldn't find a safe fix: ON_PURPOSE: LearningErrorsController.TriggerServerError raises it for the test button."})
+	if r := f.run(run4.ID); r.FailReason != autofix.FailOnPurpose || r.Error != "LearningErrorsController.TriggerServerError raises it for the test button." {
+		t.Errorf("on purpose: %q %q", r.FailReason, r.Error)
+	}
 
 	// A branch written to the database some other way still isn't sent.
 	if _, err := f.pool.Exec(ctx, `update projects set autofix_branch = '-x' where id = $1`, f.pid); err != nil {

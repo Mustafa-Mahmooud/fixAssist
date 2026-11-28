@@ -165,7 +165,7 @@ func (w *worker) fix(ctx context.Context, t *Task) {
 		_, _ = git(c, repo, "branch", "-D", t.Branch) // pushed already, or not wanted
 	}()
 
-	summary, err := w.agent(ctx, wt, t.Prompt)
+	summary, err := w.agentWaiting(ctx, t, wt)
 	if e, ok := asNotInRepo(err); ok {
 		w.failNotInRepo(ctx, t, e, remote, base)
 		return
@@ -264,6 +264,9 @@ func (w *worker) agent(ctx context.Context, dir, prompt string) (string, error) 
 	out, err := run(ctx, dir, strings.NewReader(prompt), "claude", args...)
 	if ctx.Err() == context.DeadlineExceeded {
 		return "", fmt.Errorf("Claude Code didn't finish within %s", agentTimeout)
+	}
+	if lim, ok := usageLimit(out, time.Now()); ok {
+		return "", lim
 	}
 	if err != nil {
 		// Claude Code exits non-zero on errors such as a usage limit but still

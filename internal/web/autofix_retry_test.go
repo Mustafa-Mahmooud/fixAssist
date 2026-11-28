@@ -116,4 +116,37 @@ func TestAutofixNotInRepoPage(t *testing.T) {
 	if !strings.Contains(b, "Approved, waiting for the daemon") || strings.Contains(b, "couldn't find the code behind") {
 		t.Error("the issue page doesn't follow the new run")
 	}
+
+	// The agent says the error is raised on purpose: the page says so and
+	// offers Ignore.
+	var oldRun, newRun int64
+	_ = f.pool.QueryRow(ctx, `select min(id), max(id) from autofix_runs where issue_id = $1`, issueID).Scan(&oldRun, &newRun)
+	if _, err := f.pool.Exec(ctx, `update autofix_runs set state = 'failed', fail_reason = 'on_purpose', error = 'The test button raises it.' where id = $1`, newRun); err != nil {
+		t.Fatal(err)
+	}
+	resp, _ = c.Get(issueURL)
+	b = body(t, resp)
+	for _, want := range []string{"Auto-fix says this error is raised on purpose", "The test button raises it.", `value="ignored">Ignore this issue</button>`,
+		"Tell the agent why it", fmt.Sprintf(`name="after" value="%d"`, newRun)} {
+		if !strings.Contains(b, want) {
+			t.Errorf("on-purpose page doesn't contain %q", want)
+		}
+	}
+
+	// Try again from a page that still showed the older run (a second click,
+	// or a stale tab): nothing new starts.
+	resp, _ = c.PostForm(issueURL+"/autofix", url.Values{"csrf": {csrf}, "after": {fmt.Sprint(oldRun)}})
+	body(t, resp)
+	var n int
+	_ = f.pool.QueryRow(ctx, `select count(*) from autofix_runs where issue_id = $1`, issueID).Scan(&n)
+	if n != 2 {
+		t.Errorf("a stale Try again started a run: %d runs", n)
+	}
+	// From the current page it does.
+	resp, _ = c.PostForm(issueURL+"/autofix", url.Values{"csrf": {csrf}, "after": {fmt.Sprint(newRun)}})
+	body(t, resp)
+	_ = f.pool.QueryRow(ctx, `select count(*) from autofix_runs where issue_id = $1`, issueID).Scan(&n)
+	if n != 3 {
+		t.Errorf("Try again from the current page: %d runs, want 3", n)
+	}
 }
