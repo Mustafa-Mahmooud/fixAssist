@@ -53,6 +53,7 @@ func TestLandingPageAnonymous(t *testing.T) {
 		"landing.css",
 		"landing-boot.js", // must be present: it gates every hidden state
 		"gsap.min.js",
+		"Sign in with GitHub", // signed out: the front page asks them in
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("landing page is missing %q", want)
@@ -98,10 +99,11 @@ func TestOtherPagesStillRedirectAnonymously(t *testing.T) {
 	}
 }
 
-// A signed-in visitor must still land on their apps, exactly as before the
-// landing page took over GET /. Needs Postgres, so it uses app_test.go's
-// fixture and skips without FIX_TEST_DATABASE_URL.
-func TestRootRedirectsWhenSignedIn(t *testing.T) {
+// The front page is the landing page for everyone: a signed-in visitor sees
+// it too, with its header and buttons pointing at their apps instead of at
+// sign-in. Needs Postgres, so it uses app_test.go's fixture and skips
+// without FIX_TEST_DATABASE_URL.
+func TestRootIsLandingWhenSignedIn(t *testing.T) {
 	f := setup(t)
 	c, _ := f.signIn(t, "founder@example.com")
 	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
@@ -111,31 +113,19 @@ func TestRootRedirectsWhenSignedIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusSeeOther {
-		t.Fatalf("GET / signed in = %d, want 303", resp.StatusCode)
-	}
-	if loc := resp.Header.Get("Location"); loc != "/projects" {
-		t.Errorf("GET / signed in redirected to %q, want /projects", loc)
-	}
-}
-
-// "?landing" lets a signed-in person review the marketing page without
-// signing out. Needs Postgres (it needs a real session to be worth testing).
-func TestRootPreviewForSignedIn(t *testing.T) {
-	f := setup(t)
-	c, _ := f.signIn(t, "founder@example.com")
-	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
-	resp, err := c.Get(f.srv.URL + "/?landing")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		t.Fatalf("GET /?landing signed in = %d, want 200 (the landing page, not a redirect)", resp.StatusCode)
+		t.Fatalf("GET / signed in = %d, want 200 (the landing page, not a redirect)", resp.StatusCode)
 	}
 	b, _ := io.ReadAll(resp.Body)
-	if !strings.Contains(string(b), "Plain-language fixes for the errors in your app") {
-		t.Error("GET /?landing did not render the landing page")
+	body := string(b)
+	if !strings.Contains(body, "Plain-language fixes for the errors in your app") {
+		t.Error("GET / signed in did not render the landing page")
+	}
+	// A signed-in visitor must not be stranded on marketing with no way back.
+	if !strings.Contains(body, `href="/projects"`) {
+		t.Error("the signed-in front page offers no link to /projects")
+	}
+	if strings.Contains(body, "Sign in with GitHub") {
+		t.Error("the signed-in front page still asks them to sign in")
 	}
 }

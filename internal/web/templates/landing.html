@@ -70,7 +70,10 @@
 
 <header class="lp-top">
   <span class="brand"><span class="logo" aria-hidden="true"></span><span class="brand-text">Fix Assistant</span></span>
-  <a class="lp-nav-signin" href="/login">Sign in</a>
+  {{/* The front page is the landing page for everyone, so it has to know who
+       is looking: a signed-in visitor gets their apps, not a sign-in button. */}}
+  {{if .Session}}<a class="lp-nav-signin" href="/projects">My apps</a>
+  {{else}}<a class="lp-nav-signin" href="/login">Sign in</a>{{end}}
 </header>
 
 <main id="main">
@@ -84,7 +87,8 @@
       <h1 class="lp-h1" data-split="word">Plain-language fixes for the errors in your app.</h1>
       <p class="lp-lead" data-reveal>Fix Assistant watches your live app, explains every problem your visitors hit in plain words, and writes the fix message for your AI builder. Then it checks that the fix really worked.</p>
       <p class="lp-actions" data-reveal>
-        <a class="lp-cta" href="/login">Sign in with GitHub</a>
+        {{if .Session}}<a class="lp-cta" href="/projects">Open my apps</a>
+        {{else}}<a class="lp-cta" href="/login">Sign in with GitHub</a>{{end}}
         <a class="lp-ghost" href="#connect">See how it works</a>
       </p>
     </div>
@@ -310,9 +314,14 @@ Either add the column avatar_url to the table profiles with a new migration (if 
     <div class="lp-streak lp-streak-slow" aria-hidden="true"></div>
     <div class="lp-stage">
       <h2 class="lp-h1" data-split="word">Then it checks that the fix really worked.</h2>
+      {{if .Session}}
+      <p class="lp-lead lp-center" data-reveal>You're signed in. Pick up where you left off.</p>
+      <p class="lp-actions" data-reveal><a class="lp-cta lp-cta-big" href="/projects">Open my apps</a></p>
+      {{else}}
       <p class="lp-lead lp-center" data-reveal>Sign in, or create an account, in one step. No password needed.</p>
       <p class="lp-actions" data-reveal><a class="lp-cta lp-cta-big" href="/login">Sign in with GitHub</a></p>
       <p class="muted small lp-center lp-fineprint" data-reveal>We only read your GitHub name and verified email. No access to your code unless you connect a repository later.</p>
+      {{end}}
     </div>
   </section>
 
@@ -320,7 +329,7 @@ Either add the column avatar_url to the table profiles with a new migration (if 
 
 <footer class="lp-foot muted small">
   <span class="brand"><span class="logo" aria-hidden="true"></span><span class="brand-text">Fix Assistant</span></span>
-  <nav><a href="/privacy">Privacy</a><a href="/login">Sign in</a></nav>
+  <nav><a href="/privacy">Privacy</a>{{if .Session}}<a href="/projects">My apps</a>{{else}}<a href="/login">Sign in</a>{{end}}</nav>
 </footer>
 </body>
 </html>{{end}}

@@ -196,24 +196,33 @@ type loginData struct {
 // database blip must not take the front page down. An absent cookie never
 // reaches the database at all (auth.LoadSession returns early), which is also
 // what lets TestLandingPageAnonymous run without Postgres.
+// homePage is the front page, and it is the landing page for everyone --
+// signed in or not. A signed-in visitor is not redirected to /projects: the
+// page recognises them instead and points its header and buttons at their
+// apps, so the front door is always the front door and "My apps" is one click
+// away. signedIn can't be used here because it sends visitors to /login, and
+// it is what normally sets the security headers, so this sets them itself.
+//
+// A session that fails to load renders the signed-out page rather than a 500:
+// a marketing page is still useful without a session, so a broken cookie or a
+// database blip must not take the front page down. An absent cookie never
+// reaches the database at all (auth.LoadSession returns early), which is also
+// what lets TestLandingPageAnonymous run without Postgres.
 func (a *App) homePage(w http.ResponseWriter, r *http.Request) {
 	securityHeaders(w)
-	// One URL, two answers, chosen by cookie: say so, or a cache in front
-	// could serve the redirect to visitors and the landing page to members.
+	// The same URL renders differently by cookie: say so, or a cache in front
+	// could serve one visitor's version to another.
 	w.Header().Set("Vary", "Cookie")
 	w.Header().Set("Cache-Control", "private, no-store")
-	// "?landing" shows the marketing page to a signed-in visitor too, so it
-	// can be reviewed without signing out or opening a private window.
-	preview := r.URL.Query().Has("landing")
-	if _, ok, err := a.loadSession(r); err != nil {
+	p := page{Title: "Fix Assistant", Data: map[string]string{"BaseURL": a.BaseURL}}
+	if sess, ok, err := a.loadSession(r); err != nil {
 		a.Log.Error("load session", "page", "home", "err", err)
-	} else if ok && !preview {
-		http.Redirect(w, r, "/projects", http.StatusSeeOther)
-		return
+	} else if ok {
+		p.Session = &sess
 	}
 	// BaseURL: og:image and twitter:image must be absolute, or scrapers
 	// can't resolve them.
-	a.render(w, 200, "landing", page{Title: "Fix Assistant", Data: map[string]string{"BaseURL": a.BaseURL}})
+	a.render(w, 200, "landing", p)
 }
 
 func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {
