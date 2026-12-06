@@ -1,10 +1,57 @@
 -- Auto-fix (internal/autofix) ----------------------------------------------
 
 -- name: ProjectAutofix :one
-select autofix_enabled, autofix_rule, autofix_branch, autofix_autoupdate from projects where id = $1;
+select autofix_enabled, autofix_rule, autofix_branch, autofix_autoupdate, autofix_impact_min from projects where id = $1;
 
 -- name: SetProjectAutofixBranch :exec
 update projects set autofix_branch = @branch where id = @id;
+
+-- name: SetProjectAutofixImpactMin :exec
+update projects set autofix_impact_min = @impact_min where id = @id;
+
+-- name: AutofixAutoCandidates :many
+-- Issues the 'auto' rule may start a fix for: on a project with auto-fix on
+-- and rule 'auto', not a slowdown, seen since @since (the impact score
+-- counts the last 24 h but is only recomputed when an event arrives, so a
+-- quiet issue keeps its old score), at or above the project's threshold,
+-- and with a latest suggestion that isn't low severity. Only one run per
+-- suggestion: a run the founder cancelled, or one that failed or expired,
+-- isn't started again until the issue is explained again. A run still
+-- waiting for approval is returned (pending_run_id) so the rule approves it.
+-- @issue_id limits it to one issue (NULL: all).
+select i.id as issue_id, i.project_id, s.id as suggestion_id,
+       coalesce((select r.id from autofix_runs r
+                 where r.issue_id = i.id and r.state = 'pending_approval'
+                 order by r.id limit 1), 0)::bigint as pending_run_id
+from issues i
+join projects p on p.id = i.project_id
+join lateral (select f.id, f.severity from fix_suggestions f where f.issue_id = i.id
+              order by f.created_at desc, f.id desc limit 1) s on true
+where p.autofix_enabled and p.autofix_rule = 'auto'
+  and (sqlc.narg(issue_id)::bigint is null or i.id = sqlc.narg(issue_id)::bigint)
+  and i.kind <> 'perf'
+  and i.status in ('explained', 'open')
+  and i.last_seen_at > @since
+  and i.impact_score >= p.autofix_impact_min
+  and s.severity <> 'low'
+  and not exists (
+    select 1 from autofix_runs r where r.issue_id = i.id
+      and (r.state in ('approved', 'claimed', 'pr_opened', 'awaiting_merge_approval', 'merge_approved')
+           or (r.suggestion_id = s.id and r.state <> 'pending_approval')))
+order by i.impact_score desc, i.id
+limit 50;
+
+-- name: CountAutoRunsSince :one
+-- Runs the 'auto' rule started since @since: the hourly budget.
+select count(*)::bigint from autofix_runs
+where project_id = @project_id and approved_by = 'auto' and approved_at > @since;
+
+-- name: AutoApprovePending :one
+-- The 'auto' rule approves a run that was waiting for the founder.
+update autofix_runs
+set state = 'approved', approved_by = 'auto', approved_at = @approved_at, updated_at = now()
+where id = @id and state = 'pending_approval'
+returning *;
 
 -- name: SetProjectAutofix :exec
 update projects set autofix_enabled = @enabled, autofix_rule = @rule, autofix_autoupdate = @autoupdate where id = @id;

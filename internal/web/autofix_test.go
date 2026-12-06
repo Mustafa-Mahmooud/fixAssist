@@ -87,6 +87,31 @@ func TestAutofixDashboard(t *testing.T) {
 		t.Errorf("setup after enabling: %d", resp.StatusCode)
 	}
 
+	// The "auto" rule and its threshold. Saving the form again without the
+	// threshold (or toggling something else) keeps both: an "auto" page
+	// that rendered "Ask me" selected would turn the rule off on the next Save.
+	resp, _ = founder.PostForm(base+"/autofix", url.Values{"csrf": {csrf}, "enabled": {"on"}, "rule": {"auto"}, "impact_min": {"12"}})
+	if b := body(t, resp); !strings.Contains(b, `value="auto" selected`) || strings.Contains(b, `value="off" selected`) || !strings.Contains(b, `name="impact_min" value="12"`) {
+		t.Errorf("setup after choosing auto: %d", resp.StatusCode)
+	}
+	resp, _ = founder.PostForm(base+"/autofix", url.Values{"csrf": {csrf}, "enabled": {"on"}, "rule": {"auto"}, "autoupdate": {"on"}})
+	if b := body(t, resp); !strings.Contains(b, `value="auto" selected`) || !strings.Contains(b, `name="impact_min" value="12"`) {
+		t.Errorf("auto or its threshold lost on the next save: %d", resp.StatusCode)
+	}
+	for _, bad := range []string{"0", "abc", "100001"} {
+		resp, _ = founder.PostForm(base+"/autofix", url.Values{"csrf": {csrf}, "enabled": {"on"}, "rule": {"off"}, "impact_min": {bad}})
+		if body(t, resp); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("impact_min %q: %d", bad, resp.StatusCode)
+		}
+	}
+	var rule string
+	_ = f.pool.QueryRow(ctx, "select autofix_rule from projects where id = $1", p.ID).Scan(&rule)
+	if rule != "auto" {
+		t.Errorf("a refused threshold changed the rule to %q", rule)
+	}
+	resp, _ = founder.PostForm(base+"/autofix", url.Values{"csrf": {csrf}, "enabled": {"on"}, "rule": {"off"}})
+	body(t, resp)
+
 	// A waiting run, approved from the email link.
 	var runID int64
 	_ = f.pool.QueryRow(ctx, `insert into autofix_runs (project_id, issue_id, suggestion_id, state) values ($1, $2, $3, 'pending_approval') returning id`, p.ID, issueID, sid).Scan(&runID)

@@ -499,6 +499,7 @@ type Project struct {
 	AutofixRule           string
 	AutofixBranch         string
 	AutofixAutoupdate     bool
+	AutofixImpactMin      int32
 }
 
 type ProjectGithub struct {

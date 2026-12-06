@@ -155,6 +155,118 @@ func (q *Queries) ApprovedAutofixRunsWaiting(ctx context.Context, since pgtype.T
 	return items, nil
 }
 
+const autoApprovePending = `-- name: AutoApprovePending :one
+update autofix_runs
+set state = 'approved', approved_by = 'auto', approved_at = $1, updated_at = now()
+where id = $2 and state = 'pending_approval'
+returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason
+`
+
+type AutoApprovePendingParams struct {
+	ApprovedAt pgtype.Timestamptz
+	ID         int64
+}
+
+// The 'auto' rule approves a run that was waiting for the founder.
+func (q *Queries) AutoApprovePending(ctx context.Context, arg AutoApprovePendingParams) (AutofixRun, error) {
+	row := q.db.QueryRow(ctx, autoApprovePending, arg.ApprovedAt, arg.ID)
+	var i AutofixRun
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.IssueID,
+		&i.SuggestionID,
+		&i.State,
+		&i.ApprovedBy,
+		&i.ApprovedUserID,
+		&i.ApprovedAt,
+		&i.AutoMerge,
+		&i.TokenID,
+		&i.ClaimedAt,
+		&i.LeaseUntil,
+		&i.Branch,
+		&i.PrUrl,
+		&i.Summary,
+		&i.Files,
+		&i.Error,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Hint,
+		&i.FailReason,
+	)
+	return i, err
+}
+
+const autofixAutoCandidates = `-- name: AutofixAutoCandidates :many
+select i.id as issue_id, i.project_id, s.id as suggestion_id,
+       coalesce((select r.id from autofix_runs r
+                 where r.issue_id = i.id and r.state = 'pending_approval'
+                 order by r.id limit 1), 0)::bigint as pending_run_id
+from issues i
+join projects p on p.id = i.project_id
+join lateral (select f.id, f.severity from fix_suggestions f where f.issue_id = i.id
+              order by f.created_at desc, f.id desc limit 1) s on true
+where p.autofix_enabled and p.autofix_rule = 'auto'
+  and ($1::bigint is null or i.id = $1::bigint)
+  and i.kind <> 'perf'
+  and i.status in ('explained', 'open')
+  and i.last_seen_at > $2
+  and i.impact_score >= p.autofix_impact_min
+  and s.severity <> 'low'
+  and not exists (
+    select 1 from autofix_runs r where r.issue_id = i.id
+      and (r.state in ('approved', 'claimed', 'pr_opened', 'awaiting_merge_approval', 'merge_approved')
+           or (r.suggestion_id = s.id and r.state <> 'pending_approval')))
+order by i.impact_score desc, i.id
+limit 50
+`
+
+type AutofixAutoCandidatesParams struct {
+	IssueID pgtype.Int8
+	Since   pgtype.Timestamptz
+}
+
+type AutofixAutoCandidatesRow struct {
+	IssueID      int64
+	ProjectID    int64
+	SuggestionID int64
+	PendingRunID int64
+}
+
+// Issues the 'auto' rule may start a fix for: on a project with auto-fix on
+// and rule 'auto', not a slowdown, seen since @since (the impact score
+// counts the last 24 h but is only recomputed when an event arrives, so a
+// quiet issue keeps its old score), at or above the project's threshold,
+// and with a latest suggestion that isn't low severity. Only one run per
+// suggestion: a run the founder cancelled, or one that failed or expired,
+// isn't started again until the issue is explained again. A run still
+// waiting for approval is returned (pending_run_id) so the rule approves it.
+// @issue_id limits it to one issue (NULL: all).
+func (q *Queries) AutofixAutoCandidates(ctx context.Context, arg AutofixAutoCandidatesParams) ([]AutofixAutoCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, autofixAutoCandidates, arg.IssueID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AutofixAutoCandidatesRow{}
+	for rows.Next() {
+		var i AutofixAutoCandidatesRow
+		if err := rows.Scan(
+			&i.IssueID,
+			&i.ProjectID,
+			&i.SuggestionID,
+			&i.PendingRunID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const claimAutofixRun = `-- name: ClaimAutofixRun :one
 update autofix_runs
 set state = 'claimed', token_id = $1, claimed_at = now(), lease_until = $2, updated_at = now()
@@ -208,6 +320,24 @@ func (q *Queries) ClaimedAutofixRuns(ctx context.Context, projectID int64) (int6
 	var running int64
 	err := row.Scan(&running)
 	return running, err
+}
+
+const countAutoRunsSince = `-- name: CountAutoRunsSince :one
+select count(*)::bigint from autofix_runs
+where project_id = $1 and approved_by = 'auto' and approved_at > $2
+`
+
+type CountAutoRunsSinceParams struct {
+	ProjectID int64
+	Since     pgtype.Timestamptz
+}
+
+// Runs the 'auto' rule started since @since: the hourly budget.
+func (q *Queries) CountAutoRunsSince(ctx context.Context, arg CountAutoRunsSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countAutoRunsSince, arg.ProjectID, arg.Since)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const countAutofixAlertsSince = `-- name: CountAutofixAlertsSince :one
@@ -724,7 +854,7 @@ func (q *Queries) OpenAutofixPRs(ctx context.Context, projectID int64) ([]Autofi
 
 const projectAutofix = `-- name: ProjectAutofix :one
 
-select autofix_enabled, autofix_rule, autofix_branch, autofix_autoupdate from projects where id = $1
+select autofix_enabled, autofix_rule, autofix_branch, autofix_autoupdate, autofix_impact_min from projects where id = $1
 `
 
 type ProjectAutofixRow struct {
@@ -732,6 +862,7 @@ type ProjectAutofixRow struct {
 	AutofixRule       string
 	AutofixBranch     string
 	AutofixAutoupdate bool
+	AutofixImpactMin  int32
 }
 
 // Auto-fix (internal/autofix) ----------------------------------------------
@@ -743,6 +874,7 @@ func (q *Queries) ProjectAutofix(ctx context.Context, id int64) (ProjectAutofixR
 		&i.AutofixRule,
 		&i.AutofixBranch,
 		&i.AutofixAutoupdate,
+		&i.AutofixImpactMin,
 	)
 	return i, err
 }
@@ -1021,6 +1153,20 @@ type SetProjectAutofixBranchParams struct {
 
 func (q *Queries) SetProjectAutofixBranch(ctx context.Context, arg SetProjectAutofixBranchParams) error {
 	_, err := q.db.Exec(ctx, setProjectAutofixBranch, arg.Branch, arg.ID)
+	return err
+}
+
+const setProjectAutofixImpactMin = `-- name: SetProjectAutofixImpactMin :exec
+update projects set autofix_impact_min = $1 where id = $2
+`
+
+type SetProjectAutofixImpactMinParams struct {
+	ImpactMin int32
+	ID        int64
+}
+
+func (q *Queries) SetProjectAutofixImpactMin(ctx context.Context, arg SetProjectAutofixImpactMinParams) error {
+	_, err := q.db.Exec(ctx, setProjectAutofixImpactMin, arg.ImpactMin, arg.ID)
 	return err
 }
 

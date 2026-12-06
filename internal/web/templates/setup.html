@@ -249,13 +249,19 @@ fixassist install</pre>
     <p><label style="margin:0"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} {{if and (not .Enabled) (not .Daemons)}}disabled{{end}}> Auto-fix high-impact issues in this app</label></p>
     <p><label for="autofix-rule" style="margin:0">Approval</label>
       <select id="autofix-rule" name="rule" style="width:auto">
-        <option value="off" {{if ne .Rule "high"}}selected{{end}}>Ask me before each fix (merges on green checks)</option>
+        <option value="off" {{if and (ne .Rule "high") (ne .Rule "auto")}}selected{{end}}>Ask me before each fix (merges on green checks)</option>
         <option value="high" {{if eq .Rule "high"}}selected{{end}}>Start every high-impact fix without asking (I approve each merge)</option>
+        <option value="auto" {{if eq .Rule "auto"}}selected{{end}}>Start fixes on their own once enough people are affected (I approve each merge)</option>
       </select>
     </p>
+    <p><label for="autofix-impact" style="margin:0">Start on its own at</label>
+      <span class="row" style="gap:.5rem;align-items:center">
+        <input id="autofix-impact" type="number" name="impact_min" value="{{.ImpactMin}}" min="1" max="100000" step="1" style="width:6rem">
+        <span class="muted small">people affected in the last 24 hours (checkout, sign-up and log-in pages count 3×). Used by the last option only.</span>
+      </span></p>
     <p><label style="margin:0"><input type="checkbox" name="autoupdate" {{if .AutoUpdate}}checked{{end}}> Keep fixassist up to date automatically</label>
       <span class="muted small">It updates between fixes, only to builds signed by Fix Assistant, and goes back to the old version if the new one doesn't start.</span></p>
-    <p class="muted small">Without asking, the pull request still waits for you to approve the merge: the error details in the fix come from your app's visitors, so a person should read the change first. If your default branch doesn't require status checks, nothing merges on its own and you merge on GitHub. If the daemon is offline for 10 minutes, we email you the fix to paste instead.</p>
+    <p class="muted small">Without asking, the pull request still waits for you to approve the merge: the error details in the fix come from your app's visitors, so a person should read the change first. Starting on its own is limited to 3 fixes an hour, skips slowdowns (you approve those), and doesn't start again on an issue whose fix you cancelled or that failed, unless the error comes back later. If your default branch doesn't require status checks, nothing merges on its own and you merge on GitHub. If the daemon is offline for 10 minutes, we email you the fix to paste instead.</p>
     <button type="submit" class="secondary" data-busy="Saving…">Save</button>
   </form>
 

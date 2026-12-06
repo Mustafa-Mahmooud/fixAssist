@@ -147,8 +147,20 @@ func (a *App) setAutofix(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rule := autofix.RuleOff
-	if r.PostFormValue("rule") == autofix.RuleHigh {
-		rule = autofix.RuleHigh
+	switch v := r.PostFormValue("rule"); v {
+	case autofix.RuleHigh, autofix.RuleAuto:
+		rule = v
+	}
+	// The threshold is checked first, so a bad one changes nothing. A form
+	// without the field (older pages) leaves it as it is.
+	if v := r.PostFormValue("impact_min"); v != "" {
+		if err := autofix.SetImpactMin(r.Context(), a.Pool, p.ID, v); errors.Is(err, autofix.ErrBadImpactMin) {
+			http.Error(w, "The impact level must be a whole number from 1 to 100000.", http.StatusBadRequest)
+			return
+		} else if err != nil {
+			a.fail(w, err)
+			return
+		}
 	}
 	if err := db.New(a.Pool).SetProjectAutofix(r.Context(), db.SetProjectAutofixParams{ID: p.ID, Enabled: r.PostFormValue("enabled") == "on", Rule: rule, Autoupdate: r.PostFormValue("autoupdate") == "on"}); err != nil {
 		a.fail(w, err)
@@ -303,7 +315,7 @@ func (a *App) autofixSetup(r *http.Request, projectID int64) (map[string]any, er
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"Enabled": set.AutofixEnabled, "Rule": set.AutofixRule, "Branch": set.AutofixBranch, "AutoUpdate": set.AutofixAutoupdate, "Latest": daemonver.Version, "OldDaemon": oldDaemon(rows), "Daemons": daemons, "Online": online,
+	return map[string]any{"Enabled": set.AutofixEnabled, "Rule": set.AutofixRule, "ImpactMin": set.AutofixImpactMin, "Branch": set.AutofixBranch, "AutoUpdate": set.AutofixAutoupdate, "Latest": daemonver.Version, "OldDaemon": oldDaemon(rows), "Daemons": daemons, "Online": online,
 		"Runs": runs, "RunsPager": pg, "Downloads": DownloadFiles}, nil
 }
 
