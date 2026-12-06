@@ -180,7 +180,8 @@ var funcs = template.FuncMap{
 	},
 }
 
-// pages are parsed once: layout + partials + one page each.
+// pages are parsed once: layout + partials + one page each ("landing" is
+// the exception: a standalone document, see init).
 var pages = map[string]*template.Template{}
 
 func init() {
@@ -190,6 +191,13 @@ func init() {
 	}
 	// Partials alone, for htmx responses.
 	pages["partials"] = template.Must(template.New("partials").Funcs(funcs).ParseFS(templateFS, "templates/partials.html"))
+	// The landing page is a full document of its own: landing.html defines
+	// "layout" itself, so layout.html must NOT be in this parse set (two
+	// "layout" definitions is a parse error, and template.Must would panic
+	// here at package init). That also keeps it out of the loop above.
+	// partials.html comes along so it can reuse the "mascot" drawing.
+	pages["landing"] = template.Must(template.New("landing").Funcs(funcs).ParseFS(templateFS,
+		"templates/partials.html", "templates/landing.html"))
 }
 
 // page is the data every template receives.

@@ -1,0 +1,612 @@
+/* Fix Assistant -- the public landing page at GET /.
+   Loaded AFTER app.css, which it deliberately depends on: the product-UI
+   replicas in landing.html are built from the dashboard's own classes
+   (.card, .stats, .stat, .badge, .prompt-box, dl.facts, fieldset.tiles,
+   .ico-*, table.issues) so they look exactly like the real app, and Rivet's
+   mascot rig comes along with them.
+
+   Rules of the road:
+   - Landing-only classes are all `lp-` prefixed. app.css already owns .hero,
+     .lead, .welcome, .how, .grid, .gold and .button; collide and you restyle
+     the sign-in page by accident.
+   - Only transform / opacity / filter are animated.
+   - Pre-reveal hidden states live under html.lp-js (set by landing-boot.js),
+     never unconditionally -- see FAIL-SAFE at the bottom.
+
+   Font: Inter v5.3.0, latin subset, SIL Open Font License 1.1. Its @font-face
+   is declared inline in landing.html so the URL can carry the asset hash. */
+
+/* ---------- Tokens: force the cinematic dark set -----------------------
+   app.css declares light tokens on :root and the dark ones only inside
+   @media (prefers-color-scheme: dark). This page is dark whatever the OS
+   says, so the dark values are re-declared here unconditionally, over a
+   deeper backdrop. Because every colour in app.css is a token, this one
+   block darkens every replica without duplicating a component rule. */
+:root[data-landing] {
+  --bg: #05070f;
+  --surface: #0d1220;
+  --surface-2: #121829;
+  --text: #eef1f7;
+  --muted: #98a1b5;
+  --border: #1e2740;
+  --border-strong: #2c3550;
+  --accent: #7fb0f5;
+  --accent-hover: #9cc2f8;
+  --accent-soft: #15223c;
+  --accent-text: #061020;
+  --gold: #ffcb3d;
+  --gold-soft: #2a2410;
+  --gold-text: #ffcb3d;
+  --tan: #d9ab73;
+  --ok: #4ade80;
+  --ok-soft: #0f2a1b;
+  --warn: #fbbf5a;
+  --warn-soft: #2b2211;
+  --bad: #ff8a80;
+  --bad-soft: #321718;
+  --neutral-soft: #161c2c;
+  --code-bg: #121829;
+  --shadow: 0 1px 3px rgba(0, 0, 0, .5), 0 18px 48px rgba(0, 0, 0, .42);
+  --shadow-lg: 0 24px 70px rgba(0, 0, 0, .6);
+
+  /* Landing-only */
+  --lp-ease: cubic-bezier(.16, 1, .3, 1);
+  --lp-blue: #2456b5;
+  --lp-blue-lit: #4d8ff0;
+  --lp-violet: #6d4bd0;
+  --lp-ink: #05070f;
+  --lp-ink-2: #0b1026;
+  --lp-measure: 1180px;
+}
+
+/* ---------- Base ------------------------------------------------------- */
+
+/* app.css sets html{scroll-behavior:smooth}, which fights Lenis and makes
+   ScrollTrigger's measurements jumpy -- and would land the Playwright
+   scroll-to-offset screenshots mid-animation. The attribute selector
+   outranks app.css's plain `html`. */
+html[data-landing] { scroll-behavior: auto; }
+
+/* app.css makes body a flex column with min-height:100vh. Pinning a section
+   inside a flex column makes the layout jump on pin and unpin. */
+body.lp {
+  display: block;
+  min-height: 0;
+  background: var(--lp-ink);
+  font-family: "Inter var", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 16px;
+  overflow-x: clip;
+  /* Belt and braces against a wide replica pushing the page sideways. */
+}
+
+/* Lenis's own four rules, inlined rather than vendoring its stylesheet. */
+html.lenis, html.lenis body { height: auto; }
+html.lenis.lenis-smooth { scroll-behavior: auto !important; }
+html.lenis.lenis-stopped body { overflow: hidden; }
+html.lenis.lenis-smooth iframe { pointer-events: none; }
+
+body.lp main { max-width: none; padding: 0; }
+body.lp ::selection { background: var(--lp-blue-lit); color: #fff; }
+
+/* ---------- Fixed overlays --------------------------------------------
+   These are siblings of <main> in the markup on purpose: position:fixed
+   inside a ScrollTrigger pin wrapper gets caught by the pin's transform and
+   drifts. Never move them into a section. */
+
+.lp-grain {
+  position: fixed;
+  /* Oversized so the stepped transform never exposes an edge. */
+  inset: -150%;
+  z-index: 3;
+  pointer-events: none;
+  opacity: .05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  will-change: transform;
+  /* transform, not background-position: moving the background repaints the
+     whole viewport every frame. steps() keeps it a flicker, not a slide. */
+  animation: lp-grain 1.1s steps(7) infinite;
+}
+@keyframes lp-grain {
+  0%   { transform: translate3d(0, 0, 0); }
+  14%  { transform: translate3d(-3%, 2%, 0); }
+  28%  { transform: translate3d(2%, -3%, 0); }
+  42%  { transform: translate3d(-2%, -2%, 0); }
+  57%  { transform: translate3d(3%, 1%, 0); }
+  71%  { transform: translate3d(-1%, 3%, 0); }
+  85%  { transform: translate3d(2%, 2%, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+
+.lp-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background:
+    radial-gradient(130% 95% at 50% 45%, transparent 48%, rgba(2, 4, 10, .62) 100%),
+    linear-gradient(to bottom, rgba(2, 4, 10, .5) 0%, transparent 16%, transparent 84%, rgba(2, 4, 10, .55) 100%);
+}
+
+/* ---------- Header / footer -------------------------------------------- */
+
+.lp-top {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .85rem max(18px, calc((100% - var(--lp-measure)) / 2));
+  background: linear-gradient(to bottom, rgba(5, 7, 15, .82), rgba(5, 7, 15, 0));
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.lp-top .brand { display: inline-flex; align-items: center; gap: .55rem; font-weight: 650; color: var(--text); }
+.lp-top .brand-text { letter-spacing: -.01em; }
+
+.lp-nav-signin {
+  padding: .45rem .95rem;
+  border: 1px solid color-mix(in srgb, var(--lp-blue-lit) 42%, transparent);
+  border-radius: 999px;
+  color: var(--text);
+  font-size: .92rem;
+  font-weight: 550;
+  background: rgba(36, 86, 181, .14);
+  transition: background .4s var(--lp-ease), border-color .4s var(--lp-ease);
+}
+.lp-nav-signin:hover { text-decoration: none; background: rgba(77, 143, 240, .26); border-color: var(--lp-blue-lit); }
+
+.lp-foot {
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 2.2rem max(18px, calc((100% - var(--lp-measure)) / 2));
+  border-top: 1px solid var(--border);
+  background: var(--lp-ink);
+}
+.lp-foot .brand { display: inline-flex; align-items: center; gap: .5rem; }
+.lp-foot nav { display: flex; gap: 1.2rem; }
+
+/* ---------- Scene scaffolding ------------------------------------------ */
+
+.lp-scene {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(2rem, 5vw, 4rem);
+  /* svh, not vh: a collapsing mobile URL bar otherwise shifts every pin
+     boundary mid-scroll. */
+  min-height: 100svh;
+  padding: clamp(6rem, 12vh, 9rem) max(18px, calc((100% - var(--lp-measure)) / 2)) clamp(4rem, 9vh, 7rem);
+  overflow: clip;
+}
+.lp-hero { min-height: 100svh; }
+.lp-live { gap: clamp(1.5rem, 3vw, 2.5rem); }
+
+/* Glow: absolute within its scene, not fixed -- see the overlay note above. */
+.lp-glow {
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 38%;
+  width: min(1500px, 155vw);
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 50%, rgba(77, 143, 240, .30) 0%, rgba(36, 86, 181, .17) 30%, rgba(109, 75, 208, .09) 52%, transparent 72%);
+  filter: blur(14px);
+}
+.lp-glow-warm {
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 203, 61, .14) 0%, rgba(77, 143, 240, .24) 28%, rgba(36, 86, 181, .14) 52%, transparent 74%);
+}
+.lp-glow-big { width: min(1900px, 185vw); }
+
+/* Floating shapes: brand-coloured, blurred, drifting on parallax. */
+.lp-shapes { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.lp-shapes i {
+  position: absolute;
+  display: block;
+  border-radius: 38%;
+  filter: blur(26px);
+  opacity: .5;
+}
+.lp-shapes .s1 { width: 290px; height: 290px; left: -5%; top: 16%; background: radial-gradient(circle at 34% 30%, rgba(77, 143, 240, .62), transparent 68%); }
+.lp-shapes .s2 { width: 210px; height: 210px; right: -3%; top: 8%;  background: radial-gradient(circle at 60% 40%, rgba(255, 203, 61, .40), transparent 66%); }
+.lp-shapes .s3 { width: 350px; height: 350px; right: 8%;  bottom: -12%; background: radial-gradient(circle at 42% 58%, rgba(109, 75, 208, .50), transparent 70%); }
+
+/* Light streak / lens sweep. */
+.lp-streak {
+  position: absolute;
+  z-index: 0;
+  top: 0;
+  bottom: 0;
+  left: -40%;
+  width: 36%;
+  pointer-events: none;
+  transform: skewX(-16deg);
+  background: linear-gradient(90deg, transparent, rgba(255, 203, 61, .13) 44%, rgba(255, 255, 255, .20) 50%, rgba(255, 203, 61, .13) 56%, transparent);
+  filter: blur(7px);
+  opacity: 0;
+}
+
+/* ---------- Layout inside a scene -------------------------------------- */
+
+.lp-stage { width: 100%; max-width: 980px; text-align: center; }
+.lp-stage-tight { max-width: 760px; }
+
+/* The pane always gets the wider column, whichever side it is on -- the
+   replicas are real UI and go cramped and clipped in the narrow one. */
+.lp-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: clamp(2rem, 5vw, 4.5rem);
+  width: 100%;
+}
+.lp-split-rev { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+.lp-split-rev > .lp-words { order: 2; }
+.lp-split-rev > .lp-3d { order: 1; }
+.lp-words { min-width: 0; }
+
+/* ---------- Typography ------------------------------------------------- */
+
+.lp-h1 {
+  margin: 0 0 1.1rem;
+  font-size: clamp(2.3rem, 6.2vw, 4.4rem);
+  line-height: 1.04;
+  letter-spacing: -.035em;
+  font-weight: 620;
+  color: #fff;
+  text-wrap: balance;
+}
+.lp-h2 {
+  margin: 0 0 1rem;
+  font-size: clamp(1.9rem, 4.4vw, 3.1rem);
+  line-height: 1.08;
+  letter-spacing: -.03em;
+  font-weight: 620;
+  color: #fff;
+  text-wrap: balance;
+}
+.lp-eyebrow {
+  margin: 0 0 1.2rem;
+  font-size: .82rem;
+  letter-spacing: .085em;
+  text-transform: uppercase;
+  font-weight: 600;
+  color: color-mix(in srgb, var(--lp-blue-lit) 78%, #fff);
+}
+.lp-step {
+  margin: 0 0 .7rem;
+  font-size: .8rem;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  font-weight: 650;
+  color: var(--gold);
+}
+/* The brief's "60-70% opacity for secondary words": done with colour, not
+   opacity, so these never sit on their own compositor layer. */
+.lp-lead {
+  margin: 0 auto 1.9rem;
+  max-width: 44rem;
+  font-size: clamp(1.02rem, 1.5vw, 1.2rem);
+  line-height: 1.6;
+  color: rgba(238, 241, 247, .68);
+}
+.lp-body {
+  margin: 0 0 1rem;
+  max-width: 34rem;
+  font-size: clamp(1rem, 1.3vw, 1.1rem);
+  line-height: 1.62;
+  color: rgba(238, 241, 247, .68);
+}
+.lp-center { margin-left: auto; margin-right: auto; text-align: center; }
+.lp-note { margin: 0; max-width: 32rem; }
+.lp-fineprint { max-width: 32rem; margin-top: 1.4rem; }
+
+/* Split-text spans, produced by landing.js. The parent carries an aria-label
+   and the spans are aria-hidden, so a screen reader gets one clean phrase. */
+.lp-w, .lp-c { display: inline-block; white-space: pre; will-change: transform, opacity, filter; }
+
+/* ---------- Calls to action -------------------------------------------- */
+
+.lp-actions { display: flex; gap: .8rem; justify-content: center; flex-wrap: wrap; margin: 0; }
+.lp-split .lp-actions { justify-content: flex-start; }
+
+.lp-cta {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .82rem 1.6rem;
+  border-radius: 999px;
+  font-weight: 620;
+  font-size: 1rem;
+  color: #09111f;
+  background: linear-gradient(135deg, #ffe27a, var(--gold) 52%, #e0a500);
+  box-shadow: 0 0 0 1px rgba(255, 226, 122, .5), 0 10px 34px rgba(245, 184, 0, .3);
+  transition: transform .5s var(--lp-ease), box-shadow .5s var(--lp-ease);
+}
+.lp-cta:hover {
+  text-decoration: none;
+  transform: translateY(-2px);
+  box-shadow: 0 0 0 1px rgba(255, 226, 122, .7), 0 16px 48px rgba(245, 184, 0, .45);
+}
+.lp-cta-big { padding: 1rem 2.1rem; font-size: 1.08rem; }
+
+.lp-ghost {
+  display: inline-flex;
+  align-items: center;
+  padding: .82rem 1.4rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  color: var(--text);
+  font-weight: 550;
+  transition: border-color .5s var(--lp-ease), background .5s var(--lp-ease);
+}
+.lp-ghost:hover { text-decoration: none; border-color: var(--lp-blue-lit); background: rgba(36, 86, 181, .16); }
+
+/* Non-interactive button look-alikes inside the decorative replica panes. */
+.lp-fakebtn {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  padding: .55rem 1.05rem;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  font-size: .95rem;
+}
+.lp-fakebtn .ico { background: currentColor; }
+
+/* ---------- The 3D product panes --------------------------------------- */
+
+.lp-3d { perspective: 1400px; perspective-origin: 50% 42%; width: 100%; min-width: 0; }
+.lp-3d-wide { max-width: 1020px; margin: 0 auto; }
+
+.lp-pane {
+  position: relative;
+  transform-style: preserve-3d;
+  border-radius: 16px;
+  overflow: hidden;
+  background: linear-gradient(170deg, #0e1424, #080c17);
+  /* Thin glowing edge, brand blue into gold. */
+  box-shadow:
+    0 0 0 1px rgba(77, 143, 240, .32),
+    0 0 26px rgba(36, 86, 181, .3),
+    0 0 90px rgba(36, 86, 181, .2),
+    inset 0 1px 0 rgba(255, 255, 255, .07),
+    inset 0 -40px 90px rgba(5, 7, 15, .6),
+    var(--shadow-lg);
+  will-change: transform;
+}
+/* The gradient border proper: a masked ring, so it can be blue->gold without
+   painting over the pane's own background. */
+.lp-pane::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, rgba(77, 143, 240, .85), rgba(109, 75, 208, .45) 45%, rgba(255, 203, 61, .75));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.lp-chrome {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .6rem .9rem;
+  border-bottom: 1px solid rgba(77, 143, 240, .16);
+  background: rgba(10, 15, 28, .8);
+  font-size: .78rem;
+  color: var(--muted);
+}
+.lp-chrome i { width: 9px; height: 9px; border-radius: 50%; background: #333c58; }
+.lp-chrome i:nth-child(1) { background: #3d4765; }
+.lp-chrome i:nth-child(2) { background: #333c58; }
+.lp-chrome i:nth-child(3) { background: #2b344e; }
+.lp-chrome span { margin-left: .5rem; }
+
+.lp-paneinner { padding: 1rem; max-height: 62svh; overflow: hidden; }
+/* The pinned scene's pane is taller than the viewport on purpose: landing.js
+   pans it upward across the pin, like a camera tilting down the page, so the
+   fix prompt and the "how to check" line arrive as the payoff. Clipping it
+   to the viewport instead would cut the payoff off entirely. */
+.lp-live .lp-paneinner { max-height: none; }
+.lp-live .lp-3d { will-change: transform; }
+
+/* The replica's agent tabs are <span>s, not <a>s -- the pane is decorative
+   and nothing in it should be focusable -- so app.css's `.tabs a` rules
+   don't reach them. Mirror the look here. */
+.lp-pane .tabs { display: flex; gap: .25rem; flex-wrap: wrap; }
+.lp-pane .tabs span {
+  padding: .3rem .7rem;
+  border-radius: 999px;
+  font-size: .86rem;
+  font-weight: 550;
+  color: var(--muted);
+  background: var(--neutral-soft);
+}
+.lp-pane .tabs span.on { color: var(--accent-text); background: var(--accent); }
+.lp-paneinner-mid { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; min-height: 15rem; }
+/* The replicas carry app.css's own card shadows; inside a pane they read as
+   noise, so flatten them and let the pane provide the depth. */
+.lp-paneinner .card { box-shadow: none; }
+.lp-paneinner > :first-child { margin-top: 0; }
+
+/* ---------- Replica tweaks ---------------------------------------------
+   The replicas are the real dashboard components at dashboard scale, inside
+   a pane roughly half the width of a browser window. These rules compress
+   them to fit without changing what they look like: a tile is still a tile.
+   Keep them proportional -- the point is that this is the actual UI. */
+
+.lp-pane .stats { grid-template-columns: repeat(auto-fit, minmax(7.6rem, 1fr)); gap: .5rem; margin: .65rem 0; }
+.lp-pane .stats .stat { padding: .6rem .7rem; }
+.lp-pane .stat b { font-size: 1.22rem; }
+.lp-pane .stat > span { font-size: .78rem; }
+.lp-pane .card { padding: .75rem; margin: .65rem 0; }
+/* app.css puts .step-num at left:1.2rem with a 2rem width, so it ends at
+   3.2rem; the card needs at least that much padding or the number lands on
+   the heading. (app.css uses 4rem; the `.lp-pane .card` shorthand above
+   resets it, so it has to be restated.) */
+.lp-pane .step-card { padding-left: 3.6rem; }
+.lp-pane h2 { font-size: 1rem; }
+.lp-pane .badge { font-size: .7rem; }
+.lp-pane svg.spark { height: 44px; }
+/* app.css makes every direct <span> child of .stat display:flex, so a rating
+   badge stretches the full tile width. Fine in a wide dashboard column, but
+   here it reads as a green bar rather than a badge. */
+body.lp .stat > .badge { width: max-content; }
+
+
+/* The day-bars are NOT given a CSS transform or transform-origin on purpose.
+   GSAP owns transform origins on SVG elements and computes them in the user
+   coordinate system; a CSS `transform-box: fill-box` origin fights that and
+   GSAP compensates with a translate that throws the bars out of the viewBox.
+   landing.js sets both the origin and the start state instead -- which also
+   means that without JS the bars simply render at full height. */
+
+/* The status badge flip in "It checks the fix". The BASE layout is a plain
+   row of all three -- New, Checking fix, Fixed -- which is a truthful
+   still of the same idea and is what a no-JS visitor sees. Only under
+   html.lp-js do they stack into one spot to be flipped through one at a
+   time; stacking them unconditionally would print all three on top of each
+   other whenever the motion never arrives. */
+.lp-flip { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: center; min-height: 2.4rem; }
+.lp-flip .badge { font-size: 1rem; padding: .4rem 1rem; }
+html.lp-js .lp-flip { position: relative; display: grid; place-items: center; }
+html.lp-js .lp-flip .badge { position: absolute; }
+
+.lp-cheer { margin: 0; }
+.lp-cheer .mascot-svg { height: 92px; }
+
+/* Proof scene */
+.lp-proof { gap: clamp(1.6rem, 3.5vw, 2.6rem); }
+.lp-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  gap: 1.1rem;
+  width: 100%;
+  max-width: var(--lp-measure);
+}
+.lp-metric {
+  padding: 1.5rem 1.3rem;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: linear-gradient(170deg, rgba(18, 24, 41, .85), rgba(9, 13, 24, .85));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+}
+.lp-metric b {
+  display: block;
+  font-size: clamp(2.3rem, 4.4vw, 3.3rem);
+  line-height: 1;
+  letter-spacing: -.035em;
+  font-weight: 620;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(135deg, #fff, var(--lp-blue-lit) 70%, var(--gold));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.lp-metric span { display: block; margin-top: .7rem; font-size: .92rem; line-height: 1.5; color: rgba(238, 241, 247, .64); }
+.lp-thresholds { width: 100%; max-width: 880px; }
+.lp-thresholds .stats { margin-top: .9rem; }
+
+.lp-close { min-height: 100svh; }
+
+/* ---------- FAIL-SAFE -------------------------------------------------
+   Everything above renders a complete, readable, styled page on its own.
+   The hidden pre-reveal states below apply ONLY under html.lp-js, which
+   landing-boot.js sets synchronously in <head>. So if landing.js 404s, trips
+   the CSP, or throws, the visitor gets a static dark page with all the copy
+   and all the replicas -- never a screen of invisible text. landing-boot.js
+   also withholds the class under prefers-reduced-motion. */
+
+html.lp-js .lp-w,
+html.lp-js .lp-c { opacity: 0; }
+html.lp-js [data-reveal] { opacity: 0; }
+html.lp-js [data-beat] { opacity: 0; }
+html.lp-js .lp-flip .badge { opacity: 0; }
+html.lp-js .lp-flip .badge:first-child { opacity: 1; }
+html.lp-js [data-cheer] { opacity: 0; }
+html.lp-js .lp-top { opacity: 0; }
+/* The header is invisible over the hero, but its "Sign in" link is still the
+   first Tab stop. Bring it back the moment it takes focus. */
+html.lp-js .lp-top:focus-within { opacity: 1 !important; }
+/* The hero opens on black: the glow fades up, then the headline, then the
+   product pane slides in tilted. All three are load-time, not scroll-time. */
+html.lp-js .lp-hero .lp-glow { opacity: 0; }
+html.lp-js .lp-hero [data-dolly] { opacity: 0; }
+
+/* ---------- Mobile ---------------------------------------------------- */
+
+@media (max-width: 860px) {
+  .lp-split { grid-template-columns: minmax(0, 1fr); gap: 2.2rem; }
+  .lp-split-rev > .lp-words { order: 1; }
+  .lp-split-rev > .lp-3d { order: 2; }
+  .lp-split .lp-actions { justify-content: center; }
+  .lp-words { text-align: center; }
+  .lp-body, .lp-note { margin-left: auto; margin-right: auto; }
+}
+
+@media (max-width: 760px) {
+  body.lp { font-size: 15px; }
+  .lp-scene { padding-top: clamp(5rem, 11vh, 7rem); gap: 2rem; min-height: auto; }
+  .lp-hero, .lp-close { min-height: 100svh; }
+  /* Shallower perspective: a big tilt on a 390px card just clips and aliases. */
+  .lp-3d { perspective: 900px; }
+  .lp-grain { opacity: .035; }
+  /* Three blurred shapes is where a low-end phone's frame budget goes. */
+  .lp-shapes .s2, .lp-shapes .s3 { display: none; }
+  .lp-paneinner { padding: .7rem; max-height: none; }
+  .lp-top { padding: .7rem 16px; }
+  .lp-nav-signin { padding: .4rem .8rem; font-size: .86rem; }
+  .lp-foot { padding: 1.8rem 16px; }
+  .lp-metric { padding: 1.2rem 1rem; }
+  /* Wide replicas scroll inside their own card rather than shrinking the
+     text below readability, or pushing the page sideways. */
+  .lp-paneinner .table-wrap { overflow-x: auto; }
+  /* Below 640px app.css moves the step number above the heading and gives
+     .step-card a 3.6rem padding-top to clear it. The `.lp-pane .card` padding
+     shorthand above resets that, so the number lands on the heading. Put the
+     room back rather than dropping the shorthand, which the other replicas
+     need. */
+  .lp-pane .step-card { padding-left: 1rem; padding-top: 3rem; }
+  .lp-pane .step-num { left: 1rem; top: .85rem; }
+}
+
+/* ---------- Reduced motion -------------------------------------------
+   landing.css is separate from app.css, so it does not inherit that file's
+   global `*{animation:none!important}` kill switch -- it needs its own.
+   landing-boot.js withholds html.lp-js here, so nothing above is hidden,
+   and landing.js builds no ScrollTrigger, no pin and no Lenis. */
+@media (prefers-reduced-motion: reduce) {
+  /* The grain stays as a still texture: the look survives, the flicker
+     doesn't. Animating it would be the one thing to avoid here. */
+  .lp-grain { animation: none; inset: 0; opacity: .04; }
+  .lp-streak { display: none; }
+  .lp-cta, .lp-ghost, .lp-nav-signin { transition: none; }
+  .lp-cta:hover { transform: none; }
+  .lp-w, .lp-c, [data-reveal], [data-beat], [data-cheer], .lp-top { opacity: 1 !important; filter: none !important; }
+  .lp-spark rect { transform: none !important; }
+  .lp-flip { display: flex; gap: .5rem; flex-wrap: wrap; justify-content: center; }
+  .lp-flip .badge { position: static; opacity: 1 !important; }
+}

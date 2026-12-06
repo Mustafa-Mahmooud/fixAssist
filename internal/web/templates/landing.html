@@ -1,0 +1,326 @@
+{{/* The public marketing page at GET /. A full document of its own: it defines
+     "layout" itself and layout.html is NOT in its parse set, so never add
+     "landing" to the page-name loop in render.go's init() -- two "layout"
+     definitions in one set is a parse error inside template.Must, which would
+     panic at package init and fail every test in internal/web.
+
+     It loads app.css first and layers landing.css on top, so the product-UI
+     replicas below are built from the dashboard's own classes (.card, .stats,
+     .badge, .prompt-box, dl.facts, fieldset.tiles) and render exactly like the
+     real thing. Each replica names its source file below. They are copies, so
+     they can drift: if you restyle those pages, look here too.
+
+     Every line of prose is the product's own copy, from welcome.html,
+     login.html, speed.html and the internal/ai error catalog. Replica panes
+     are decorative illustrations, so each is aria-hidden with nothing
+     focusable inside -- the real wording is in the scene text beside it.
+
+     Motion lives in landing.js; landing-boot.js (sync, in head) sets the
+     html.lp-js class that gates every pre-reveal hidden state. */}}
+{{define "layout"}}<!doctype html>
+<html lang="en" data-landing>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Fix Assistant · Plain-language fixes for the errors in your app</title>
+  <meta name="description" content="Fix Assistant watches your live app, explains every problem your visitors hit in plain words, and writes the fix message for your AI builder. Then it checks that the fix really worked.">
+  <link rel="icon" type="image/svg+xml" href="{{asset "logo.svg"}}">
+  <meta name="theme-color" content="#05070f">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Fix Assistant">
+  <meta property="og:description" content="Plain-language fixes for the errors in your app. It watches your live app, explains what broke, writes the fix message for your AI builder, then checks the fix worked.">
+  <meta property="og:image" content="{{.Data.BaseURL}}{{asset "mascot.png"}}">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="Fix Assistant">
+  <meta name="twitter:description" content="Plain-language fixes for the errors in your app.">
+  <meta name="twitter:image" content="{{.Data.BaseURL}}{{asset "mascot.png"}}">
+
+  {{/* @font-face lives here, not in landing.css: a .css file is not a template,
+       so its url() could not carry the asset hash and would not match the
+       preload -- two downloads of the same font. Inline <style> is allowed by
+       the CSP (style-src 'unsafe-inline'); inline <script> is not.
+       Inter v5.3.0, latin subset, SIL Open Font License 1.1. */}}
+  <link rel="preload" href="{{asset "inter-var.woff2"}}" as="font" type="font/woff2" crossorigin>
+  <style>
+    @font-face {
+      font-family: "Inter var";
+      font-style: normal;
+      font-weight: 100 900;
+      font-display: swap;
+      src: url("{{asset "inter-var.woff2"}}") format("woff2-variations");
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+  </style>
+  <link rel="stylesheet" href="{{asset "app.css"}}">
+  <link rel="stylesheet" href="{{asset "landing.css"}}">
+  <script src="{{asset "landing-boot.js"}}"></script>
+  <script src="{{asset "gsap.min.js"}}" defer></script>
+  <script src="{{asset "scrolltrigger.min.js"}}" defer></script>
+  <script src="{{asset "lenis.min.js"}}" defer></script>
+  <script src="{{asset "landing.js"}}" defer></script>
+</head>
+<body class="lp">
+<a class="skip" href="#main">Skip to content</a>
+{{/* Fixed full-screen overlays must be siblings of <main>, never inside a
+     pinned section: ScrollTrigger's pin wrapper gets a transform, which makes
+     position:fixed descendants drift. */}}
+<div class="lp-grain" aria-hidden="true"></div>
+<div class="lp-vignette" aria-hidden="true"></div>
+
+<header class="lp-top">
+  <span class="brand"><span class="logo" aria-hidden="true"></span><span class="brand-text">Fix Assistant</span></span>
+  <a class="lp-nav-signin" href="/login">Sign in</a>
+</header>
+
+<main id="main">
+
+  <!-- 1. Hero. Replica: the issues table from partials.html "issues_table". -->
+  <section class="lp-scene lp-hero" id="hero">
+    <div class="lp-glow" aria-hidden="true"></div>
+    <div class="lp-shapes" aria-hidden="true"><i class="s1"></i><i class="s2"></i><i class="s3"></i></div>
+    <div class="lp-stage">
+      <p class="lp-eyebrow" data-reveal>Plain-language explanations and fix prompts for AI-built apps</p>
+      <h1 class="lp-h1" data-split="word">Plain-language fixes for the errors in your app.</h1>
+      <p class="lp-lead" data-reveal>Fix Assistant watches your live app, explains every problem your visitors hit in plain words, and writes the fix message for your AI builder. Then it checks that the fix really worked.</p>
+      <p class="lp-actions" data-reveal>
+        <a class="lp-cta" href="/login">Sign in with GitHub</a>
+        <a class="lp-ghost" href="#connect">See how it works</a>
+      </p>
+    </div>
+
+    <div class="lp-3d" data-dolly>
+      <div class="lp-pane" aria-hidden="true">
+        <div class="lp-chrome"><i></i><i></i><i></i><span>Fix Assistant — Issues</span></div>
+        <div class="lp-paneinner">
+          <p class="muted small" style="margin-top:0">4 issues, the ones hurting the most people first. Click one to see what broke and how to fix it.</p>
+          <div class="card table-wrap">
+            <table class="issues">
+              <thead><tr>
+                <th>Problem</th><th class="num">People</th><th class="num">Times</th><th>Page</th><th>Status</th><th class="num">Last seen</th>
+              </tr></thead>
+              <tbody>
+                <tr><td><span class="kind">Network request</span><br><span class="title">Saving fails: the database has no column <code>avatar_url</code> in <code>profiles</code></span></td>
+                  <td class="num">38</td><td class="num">121</td><td><code>/settings</code></td><td><span class="badge new">New</span></td><td class="num">just now</td></tr>
+                <tr><td><span class="kind">Page error</span><br><span class="title">The /dashboard page crashes when <code>user.email</code> isn't there yet</span></td>
+                  <td class="num">17</td><td class="num">44</td><td><code>/dashboard</code></td><td><span class="badge explained">Explained</span></td><td class="num">6 minutes ago</td></tr>
+                <tr><td><span class="kind">Slow page</span><br><span class="title">Loading got slower on /</span></td>
+                  <td class="num">—</td><td class="num">63</td><td><code>/</code></td><td><span class="badge verifying">Checking fix</span></td><td class="num">2 hours ago</td></tr>
+                <tr><td><span class="kind">Server error</span><br><span class="title">Sign-up fails for people who already have an account</span></td>
+                  <td class="num">9</td><td class="num">12</td><td><code>/signup</code></td><td><span class="badge fixed">Fixed</span></td><td class="num">yesterday</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Connect your app. Replica: partials.html "new_project_form". -->
+  <section class="lp-scene" id="connect">
+    <div class="lp-glow" aria-hidden="true"></div>
+    <div class="lp-split">
+      <div class="lp-words">
+        <p class="lp-step" data-reveal>Step one</p>
+        <h2 class="lp-h2" data-split="word">Connect your app.</h2>
+        <p class="lp-body" data-reveal>Paste one message into the tool you built it with (Lovable, Bolt, Cursor, Replit, v0, …). It adds a small snippet. No code to write.</p>
+        <p class="lp-note muted small" data-reveal>It takes about five minutes, and you can send a test error at the end to see it work.</p>
+      </div>
+      <div class="lp-3d" data-tilt>
+        <div class="lp-pane" aria-hidden="true">
+          <div class="lp-chrome"><i></i><i></i><i></i><span>Add your app</span></div>
+          <div class="lp-paneinner">
+            <div class="card">
+              <label style="margin-top:0">Your app's web address</label>
+              <input type="text" value="" readonly tabindex="-1" data-type="myapp.lovable.app" placeholder="myapp.lovable.app">
+              <p class="muted small">The address your visitors open, not the editor.</p>
+              <fieldset class="tiles">
+                <legend>What did you build it with?</legend>
+                <label class="tile"><input type="radio" name="lp-agent" tabindex="-1" data-pick="1"><span>Lovable</span></label>
+                <label class="tile"><input type="radio" name="lp-agent" tabindex="-1" data-pick="2"><span>Bolt</span></label>
+                <label class="tile"><input type="radio" name="lp-agent" tabindex="-1" data-pick="3"><span>Cursor</span></label>
+                <label class="tile"><input type="radio" name="lp-agent" tabindex="-1" data-pick="4"><span>Replit</span></label>
+                <label class="tile"><input type="radio" name="lp-agent" tabindex="-1" data-pick="5"><span>v0</span></label>
+              </fieldset>
+              <p style="margin-top:1.1rem"><span class="lp-fakebtn" data-pulse>Create and get install steps <i class="ico ico-arrow"></i></span></p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Fix Assistant watches. Replicas: overview.html stats + render.go
+       sparkline(), and the speed.html vitals tiles (vitalClass "good" is
+       literally the class "fixed", see internal/web/speed.go). -->
+  <section class="lp-scene" id="watches">
+    <div class="lp-glow" aria-hidden="true"></div>
+    <div class="lp-split lp-split-rev">
+      <div class="lp-words">
+        <p class="lp-step" data-reveal>Step two</p>
+        <h2 class="lp-h2" data-split="word">Fix Assistant watches.</h2>
+        <p class="lp-body" data-reveal>It notices crashes, failed saves and broken requests as people use your app, and counts visits. Personal details are removed, and no cookies are used.</p>
+        <p class="lp-note muted small" data-reveal>Speed is measured in your visitors' own browsers — nothing to set up.</p>
+      </div>
+      <div class="lp-3d" data-tilt>
+        <div class="lp-pane" aria-hidden="true">
+          <div class="lp-chrome"><i></i><i></i><i></i><span>Overview</span></div>
+          <div class="lp-paneinner">
+            <div class="stats">
+              <div class="stat"><span class="muted small">Visitors</span><b data-count="1284">0</b></div>
+              <div class="stat"><span class="muted small">Sessions</span><b data-count="2097">0</b></div>
+              <div class="stat"><span class="muted small">Page views</span><b data-count="8415">0</b></div>
+              <div class="stat"><span class="muted small">Sign-up rate</span><b data-count="7.4" data-decimals="1" data-suffix="%">0</b></div>
+            </div>
+            <div class="card">
+              <p class="muted small" style="margin-top:0">Visitors per day</p>
+              <svg class="spark lp-spark" viewBox="0 0 30 48" preserveAspectRatio="none" role="img" aria-label="Visitors per day">
+                <rect x="0"  y="30" width="0.8" height="18"/><rect x="1"  y="26" width="0.8" height="22"/>
+                <rect x="2"  y="33" width="0.8" height="15"/><rect x="3"  y="22" width="0.8" height="26"/>
+                <rect x="4"  y="18" width="0.8" height="30"/><rect x="5"  y="24" width="0.8" height="24"/>
+                <rect x="6"  y="14" width="0.8" height="34"/><rect x="7"  y="20" width="0.8" height="28"/>
+                <rect x="8"  y="11" width="0.8" height="37"/><rect x="9"  y="16" width="0.8" height="32"/>
+                <rect x="10" y="9"  width="0.8" height="39"/><rect x="11" y="13" width="0.8" height="35"/>
+                <rect x="12" y="6"  width="0.8" height="42"/><rect x="13" y="10" width="0.8" height="38"/>
+                <rect x="14" y="4"  width="0.8" height="44"/><rect x="15" y="12" width="0.8" height="36"/>
+                <rect x="16" y="7"  width="0.8" height="41"/><rect x="17" y="3"  width="0.8" height="45"/>
+                <rect x="18" y="9"  width="0.8" height="39"/><rect x="19" y="5"  width="0.8" height="43"/>
+                <rect x="20" y="2"  width="0.8" height="46"/><rect x="21" y="8"  width="0.8" height="40"/>
+                <rect x="22" y="6"  width="0.8" height="42"/><rect x="23" y="11" width="0.8" height="37"/>
+                <rect x="24" y="4"  width="0.8" height="44"/><rect x="25" y="7"  width="0.8" height="41"/>
+                <rect x="26" y="3"  width="0.8" height="45"/><rect x="27" y="5"  width="0.8" height="43"/>
+                <rect x="28" y="2"  width="0.8" height="46"/><rect x="29" y="6"  width="0.8" height="42"/>
+              </svg>
+            </div>
+            <div class="stats">
+              <div class="stat"><span class="muted small">Main content shows (LCP)</span><b>1.9 s</b><span class="badge fixed" data-flip>Good</span></div>
+              <div class="stat"><span class="muted small">Responds to a tap (INP)</span><b>124 ms</b><span class="badge fixed" data-flip>Good</span></div>
+              <div class="stat"><span class="muted small">Jumps while loading (CLS)</span><b>0.04</b><span class="badge fixed" data-flip>Good</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. It explains the problem: the live UI moment, and the only pinned
+       scene. Replica: issue.html step-cards 1 and 2. All wording is the
+       pg.column_missing entry from internal/ai/catalog_more.go, verbatim. -->
+  <section class="lp-scene lp-live" id="explains">
+    <div class="lp-glow lp-glow-warm" aria-hidden="true"></div>
+    <div class="lp-stage lp-stage-tight">
+      <p class="lp-step" data-reveal>Step three</p>
+      <h2 class="lp-h2" data-split="word">It explains the problem.</h2>
+      <p class="lp-body lp-center" data-reveal>Each issue says what broke, who is affected and why, with a ready-made fix message to paste into your AI builder.</p>
+    </div>
+
+    <div class="lp-3d lp-3d-wide" data-live-shot>
+      <div class="lp-pane" aria-hidden="true">
+        <div class="lp-chrome"><i></i><i></i><i></i><span>Saving fails — /settings</span></div>
+        <div class="lp-paneinner">
+          <section class="card step-card" data-beat="1">
+            <span class="step-num">1</span>
+            <p class="kind" style="margin-top:0"><span class="badge sev-high">High impact</span> <span class="badge fixed">Proven fix</span></p>
+            <h2 style="margin-top:.5rem">Saving fails: the database has no column <code>avatar_url</code> in <code>profiles</code></h2>
+            <dl class="facts">
+              <div data-beat="2"><dt>What broke</dt><dd>On the /settings page, the app tries to update data with a field <code>avatar_url</code> that the <code>profiles</code> table doesn't have, so nothing is saved.</dd></div>
+              <div data-beat="2"><dt>Who is affected</dt><dd>38 people hit this 121 times on the /settings page (14 times in the last 24 hours).</dd></div>
+              <div data-beat="2"><dt>Why</dt><dd>The code and the database disagree: the column was renamed or never created in the live database, or the app sends a field (often a camelCase name like createdAt) that isn't a column.</dd></div>
+            </dl>
+          </section>
+
+          <section class="card step-card" data-beat="3">
+            <span class="step-num">2</span>
+            <div class="row spread">
+              <h2 style="margin:0">Fix it with Lovable</h2>
+              <nav class="tabs" style="margin:0">
+                <span class="on">Lovable</span><span>Bolt</span><span>Cursor</span><span>Replit</span><span>v0</span>
+              </nav>
+            </div>
+            <p class="muted">Copy this message, paste it into Lovable as a new message, then publish your app.</p>
+            <div class="prompt-box">
+              <pre data-typewriter>On the /settings page, the request PATCH `db.supabase.co/rest/v1/profiles` fails with HTTP 400 ("Could not find the 'avatar_url' column of 'profiles' in the schema cache").
+
+Either add the column avatar_url to the table profiles with a new migration (if the app really needs to store it), or fix the code so it sends the existing column's exact name and drops fields that aren't columns. Check the table's columns first and pick the right one. Don't change other tables.</pre>
+              <div class="row"><span class="lp-fakebtn" data-pulse><i class="ico ico-copy"></i>Copy fix message</span></div>
+            </div>
+            <p style="margin-top:1rem" data-beat="4"><b>How to check it's fixed.</b> On the /settings page, submit the form again. It should save.</p>
+          </section>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. It checks the fix. Replica: the "Fixed!" flash from issue.html:8. -->
+  <section class="lp-scene" id="checks">
+    <div class="lp-glow" aria-hidden="true"></div>
+    <div class="lp-streak" aria-hidden="true"></div>
+    <div class="lp-split">
+      <div class="lp-words">
+        <p class="lp-step" data-reveal>Step four</p>
+        <h2 class="lp-h2" data-split="word">It checks the fix.</h2>
+        <p class="lp-body" data-reveal>After you publish, it watches the new version. If the error comes back, you get a new, more detailed fix to try.</p>
+        <p class="lp-note muted small" data-reveal>Urgent problems are emailed to you as they happen.</p>
+      </div>
+      <div class="lp-3d" data-tilt>
+        <div class="lp-pane" aria-hidden="true">
+          <div class="lp-chrome"><i></i><i></i><i></i><span>Did it work?</span></div>
+          <div class="lp-paneinner lp-paneinner-mid">
+            <div class="lp-flip" data-flipper>
+              <span class="badge new">New</span>
+              <span class="badge verifying">Checking fix</span>
+              <span class="badge fixed">Fixed</span>
+            </div>
+            <div class="flash good celebrate mascot-inline lp-cheer" data-cheer>
+              {{template "mascot" "cheer"}}
+              <p style="margin:0"><b>Fixed!</b> This hasn't come back since your fix. Rivet is still keeping an eye on it and tells you if it returns.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. Proof: capabilities, all verifiable in the repo. No traction claims. -->
+  <section class="lp-scene lp-proof" id="proof">
+    <div class="lp-glow" aria-hidden="true"></div>
+    <div class="lp-stage lp-stage-tight">
+      <h2 class="lp-h2" data-split="word">It already knows what breaks.</h2>
+      <p class="lp-body lp-center" data-reveal>Fix Assistant recognises the failures AI-built apps actually hit, from the real wording of the error — and it quotes the exact line it matched.</p>
+    </div>
+    <div class="lp-metrics">
+      <div class="lp-metric" data-reveal><b data-count="98">0</b><span>error patterns recognised, from Supabase and Firebase to React and your server</span></div>
+      <div class="lp-metric" data-reveal><b data-count="5">0</b><span>AI builders by name — Lovable, Bolt, Cursor, Replit and v0 — plus a prompt for any other</span></div>
+      <div class="lp-metric" data-reveal><b data-count="3">0</b><span>attempts at most: if a fix doesn't hold, the next one comes back more detailed</span></div>
+      <div class="lp-metric" data-reveal><b data-count="30">0</b><span>days of history kept, then deleted. Personal details are removed before anything is stored, IP addresses are not stored, and your visitors get no cookies</span></div>
+    </div>
+    <div class="lp-thresholds">
+      <p class="muted small lp-center" data-reveal>Speed is judged the way Google judges it — what 3 out of 4 of your visits were at least as fast as:</p>
+      <div class="stats" data-reveal>
+        <div class="stat"><span class="muted small">Main content shows (LCP)</span><b>under 2.5 s</b><span class="badge fixed">Good</span></div>
+        <div class="stat"><span class="muted small">Responds to a tap (INP)</span><b>under 200 ms</b><span class="badge fixed">Good</span></div>
+        <div class="stat"><span class="muted small">Jumps while loading (CLS)</span><b>under 0.1</b><span class="badge fixed">Good</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7. Closing CTA. -->
+  <section class="lp-scene lp-close" id="start">
+    <div class="lp-glow lp-glow-big" aria-hidden="true"></div>
+    <div class="lp-streak lp-streak-slow" aria-hidden="true"></div>
+    <div class="lp-stage">
+      <h2 class="lp-h1" data-split="word">Then it checks that the fix really worked.</h2>
+      <p class="lp-lead lp-center" data-reveal>Sign in, or create an account, in one step. No password needed.</p>
+      <p class="lp-actions" data-reveal><a class="lp-cta lp-cta-big" href="/login">Sign in with GitHub</a></p>
+      <p class="muted small lp-center lp-fineprint" data-reveal>We only read your GitHub name and verified email. No access to your code unless you connect a repository later.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer class="lp-foot muted small">
+  <span class="brand"><span class="logo" aria-hidden="true"></span><span class="brand-text">Fix Assistant</span></span>
+  <nav><a href="/privacy">Privacy</a><a href="/login">Sign in</a></nav>
+</footer>
+</body>
+</html>{{end}}
