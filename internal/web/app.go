@@ -69,7 +69,7 @@ func (a *App) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/github/callback", a.githubSignInCallback)
 	mux.HandleFunc("POST /auth/magic", a.magicSubmit)
 	mux.Handle("POST /logout", a.signedIn(a.logout))
-	mux.Handle("GET /{$}", a.signedIn(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/projects", http.StatusSeeOther) }))
+	mux.HandleFunc("GET /{$}", a.homePage)
 	mux.Handle("GET /projects", a.signedIn(a.projectsPage))
 	mux.Handle("POST /projects", a.signedIn(a.createProject))
 	mux.Handle("GET /projects/{id}/setup", a.signedIn(a.setupPage))
@@ -134,16 +134,22 @@ func securityHeaders(w http.ResponseWriter) {
 	h.Set("Referrer-Policy", "same-origin")
 }
 
+// loadSession reads the session cookie, if there is one. ok is false when the
+// visitor is signed out; an empty cookie short-circuits before the database.
+func (a *App) loadSession(r *http.Request) (auth.Session, bool, error) {
+	var cookie string
+	if c, err := r.Cookie(sessionCookie); err == nil {
+		cookie = c.Value
+	}
+	return a.Auth.LoadSession(r.Context(), cookie)
+}
+
 // signedIn loads the session, redirects to /login when missing, and checks
 // the CSRF token on every POST (form field "csrf" or X-CSRF-Token header).
 func (a *App) signedIn(next http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		securityHeaders(w)
-		var cookie string
-		if c, err := r.Cookie(sessionCookie); err == nil {
-			cookie = c.Value
-		}
-		sess, ok, err := a.Auth.LoadSession(r.Context(), cookie)
+		sess, ok, err := a.loadSession(r)
 		if err != nil {
 			a.Log.Error("load session", "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
@@ -178,6 +184,36 @@ func (a *App) signedIn(next http.HandlerFunc) http.Handler {
 
 type loginData struct {
 	GitHub bool // "Sign in with GitHub" is available; without it the page asks for an operator-issued link
+}
+
+// homePage is the only route that serves two audiences: a signed-in member
+// goes straight to their apps, everyone else gets the marketing landing page.
+// signedIn can't be reused here because it sends visitors to /login, and it
+// is what normally sets the security headers, so this sets them itself.
+//
+// A session that fails to load renders the landing page rather than a 500: a
+// marketing page is still useful without a session, so a broken cookie or a
+// database blip must not take the front page down. An absent cookie never
+// reaches the database at all (auth.LoadSession returns early), which is also
+// what lets TestLandingPageAnonymous run without Postgres.
+func (a *App) homePage(w http.ResponseWriter, r *http.Request) {
+	securityHeaders(w)
+	// One URL, two answers, chosen by cookie: say so, or a cache in front
+	// could serve the redirect to visitors and the landing page to members.
+	w.Header().Set("Vary", "Cookie")
+	w.Header().Set("Cache-Control", "private, no-store")
+	// "?landing" shows the marketing page to a signed-in visitor too, so it
+	// can be reviewed without signing out or opening a private window.
+	preview := r.URL.Query().Has("landing")
+	if _, ok, err := a.loadSession(r); err != nil {
+		a.Log.Error("load session", "page", "home", "err", err)
+	} else if ok && !preview {
+		http.Redirect(w, r, "/projects", http.StatusSeeOther)
+		return
+	}
+	// BaseURL: og:image and twitter:image must be absolute, or scrapers
+	// can't resolve them.
+	a.render(w, 200, "landing", page{Title: "Fix Assistant", Data: map[string]string{"BaseURL": a.BaseURL}})
 }
 
 func (a *App) loginPage(w http.ResponseWriter, r *http.Request) {

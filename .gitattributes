@@ -1,5 +1,6 @@
 * text=auto eol=lf
 *.png binary
+*.woff2 binary
 *.exe binary
 # Byte-exact fixtures and build output
 internal/ingest/testdata/** -text
