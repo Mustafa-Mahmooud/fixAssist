@@ -59,7 +59,7 @@ const insertPerfIssue = `-- name: InsertPerfIssue :one
 insert into issues (project_id, fingerprint, kind, signature, title, route, status, first_seen_at, last_seen_at,
                     event_count, user_count, impact_score)
 values ($1, $2, 'perf', $2, $3, $4, 'new', $5, $5, $6, 0, $7)
-returning id, project_id, fingerprint, kind, signature, title, route, status, first_seen_at, last_seen_at, event_count, user_count, first_release_id, last_release_id, fixed_at, fixed_release_id, regressed_at, regression_count, impact_score, explained_at, watch_since, verify_release_id, probably_fixed_at
+returning id, project_id, fingerprint, kind, signature, title, route, status, first_seen_at, last_seen_at, event_count, user_count, first_release_id, last_release_id, fixed_at, fixed_release_id, regressed_at, regression_count, impact_score, explained_at, watch_since, verify_release_id, probably_fixed_at, agent_deferred_until
 `
 
 type InsertPerfIssueParams struct {
@@ -107,6 +107,7 @@ func (q *Queries) InsertPerfIssue(ctx context.Context, arg InsertPerfIssueParams
 		&i.WatchSince,
 		&i.VerifyReleaseID,
 		&i.ProbablyFixedAt,
+		&i.AgentDeferredUntil,
 	)
 	return i, err
 }
@@ -133,7 +134,7 @@ func (q *Queries) MarkPerfFixed(ctx context.Context, arg MarkPerfFixedParams) (i
 
 const perfIssueByFingerprint = `-- name: PerfIssueByFingerprint :one
 
-select id, project_id, fingerprint, kind, signature, title, route, status, first_seen_at, last_seen_at, event_count, user_count, first_release_id, last_release_id, fixed_at, fixed_release_id, regressed_at, regression_count, impact_score, explained_at, watch_since, verify_release_id, probably_fixed_at from issues where project_id = $1 and fingerprint = $2
+select id, project_id, fingerprint, kind, signature, title, route, status, first_seen_at, last_seen_at, event_count, user_count, first_release_id, last_release_id, fixed_at, fixed_release_id, regressed_at, regression_count, impact_score, explained_at, watch_since, verify_release_id, probably_fixed_at, agent_deferred_until from issues where project_id = $1 and fingerprint = $2
 `
 
 type PerfIssueByFingerprintParams struct {
@@ -169,6 +170,7 @@ func (q *Queries) PerfIssueByFingerprint(ctx context.Context, arg PerfIssueByFin
 		&i.WatchSince,
 		&i.VerifyReleaseID,
 		&i.ProbablyFixedAt,
+		&i.AgentDeferredUntil,
 	)
 	return i, err
 }
@@ -229,7 +231,7 @@ update issues set status = 'open', regressed_at = $1, regression_count = regress
   fixed_at = null, probably_fixed_at = null, last_seen_at = $1, title = $2,
   event_count = $3, impact_score = $4
 where id = $5 and status = 'fixed'
-returning id, project_id, fingerprint, kind, signature, title, route, status, first_seen_at, last_seen_at, event_count, user_count, first_release_id, last_release_id, fixed_at, fixed_release_id, regressed_at, regression_count, impact_score, explained_at, watch_since, verify_release_id, probably_fixed_at
+returning id, project_id, fingerprint, kind, signature, title, route, status, first_seen_at, last_seen_at, event_count, user_count, first_release_id, last_release_id, fixed_at, fixed_release_id, regressed_at, regression_count, impact_score, explained_at, watch_since, verify_release_id, probably_fixed_at, agent_deferred_until
 `
 
 type ReopenPerfIssueParams struct {
@@ -274,6 +276,7 @@ func (q *Queries) ReopenPerfIssue(ctx context.Context, arg ReopenPerfIssueParams
 		&i.WatchSince,
 		&i.VerifyReleaseID,
 		&i.ProbablyFixedAt,
+		&i.AgentDeferredUntil,
 	)
 	return i, err
 }

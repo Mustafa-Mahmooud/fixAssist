@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/yourname/fixassist/internal/auth"
+	"github.com/yourname/fixassist/internal/autofix"
 	"github.com/yourname/fixassist/internal/projects"
 	"github.com/yourname/fixassist/internal/web"
 )
@@ -109,6 +110,121 @@ func TestAutofixDashboard(t *testing.T) {
 	if rule != "auto" {
 		t.Errorf("a refused threshold changed the rule to %q", rule)
 	}
+
+	// The agent: its question (its own words, escaped) with an answer form,
+	// its decisions (not its lookups), and the founder's answer as news.
+	resp, _ = founder.PostForm(base+"/autofix", url.Values{"csrf": {csrf}, "enabled": {"on"}, "rule": {"agent"}})
+	if b := body(t, resp); !strings.Contains(b, `value="agent" selected`) || !strings.Contains(b, "No computer running fixassist") {
+		t.Errorf("setup after choosing the agent: %d", resp.StatusCode)
+	}
+	var sessionID, questionID int64
+	_ = f.pool.QueryRow(ctx, `insert into agent_sessions (project_id, key_hash, expires_at, outcome) values ($1, 'k', now(), 'Sent a fixer for checkout.') returning id`, p.ID).Scan(&sessionID)
+	_ = f.pool.QueryRow(ctx, `insert into agent_questions (project_id, issue_id, session_id, question) values ($1, $2, $3, 'Should <b>checkout</b> accept 0?') returning id`, p.ID, issueID, sessionID).Scan(&questionID)
+	for _, a := range []struct {
+		tool   string
+		reason string
+	}{{"get_issue", "looking"}, {"start_fix", "Checkout fails for 6 people."}} {
+		if _, err := f.pool.Exec(ctx, `insert into agent_actions (project_id, session_id, tool, issue_id, reason, result) values ($1, $2, $3, $4, $5, 'ok')`, p.ID, sessionID, a.tool, issueID, a.reason); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resp, _ = founder.Get(base + "/setup")
+	agentPage := body(t, resp)
+	for _, want := range []string{"Should &lt;b&gt;checkout&lt;/b&gt; accept 0?", fmt.Sprintf("/agent/questions/%d/answer", questionID), "Checkout fails for 6 people.", "Sent a fixer for checkout."} {
+		if !strings.Contains(agentPage, want) {
+			t.Errorf("setup page missing %q", want)
+		}
+	}
+	if strings.Contains(agentPage, ">looking<") {
+		t.Error("the agent's lookups are listed as decisions")
+	}
+	answer := fmt.Sprintf("%s/agent/questions/%d/answer", base, questionID)
+	resp, _ = founder.PostForm(answer, url.Values{"csrf": {csrf}, "answer": {"Yes, free orders are fine."}})
+	if b := body(t, resp); !strings.Contains(b, "Your answer:") || !strings.Contains(b, "Yes, free orders are fine.") {
+		t.Errorf("after answering: %d", resp.StatusCode)
+	}
+	var news bool
+	_ = f.pool.QueryRow(ctx, "select agent_news_at is not null from projects where id = $1", p.ID).Scan(&news)
+	if !news {
+		t.Error("the answer isn't news for the agent")
+	}
+	resp, _ = founder.PostForm(answer, url.Values{"csrf": {csrf}, "answer": {"Changed my mind."}})
+	if body(t, resp); resp.StatusCode != http.StatusConflict {
+		t.Errorf("answered twice: %d", resp.StatusCode)
+	}
+
+	// The second opt-in: kept only with the agent rule.
+	resp, _ = founder.PostForm(base+"/autofix", url.Values{"csrf": {csrf}, "enabled": {"on"}, "rule": {"agent"}, "agent_merge": {"on"}})
+	if b := body(t, resp); !strings.Contains(b, `name="agent_merge" checked`) {
+		t.Errorf("agent merge opt-in not kept: %d", resp.StatusCode)
+	}
+	resp, _ = founder.PostForm(base+"/autofix", url.Values{"csrf": {csrf}, "enabled": {"on"}, "rule": {"auto"}, "agent_merge": {"on"}})
+	if b := body(t, resp); strings.Contains(b, `name="agent_merge" checked`) {
+		t.Error("agent merge kept without the agent rule")
+	}
+	// The operators' global stop shows, with its reason.
+	if err := autofix.SetStopped(ctx, f.pool, true, "Checking a bad merge", "ops@example.com", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	resp, _ = founder.Get(base + "/setup")
+	if b := body(t, resp); !strings.Contains(b, "data-autonomy-stopped") || !strings.Contains(b, "Checking a bad merge") {
+		t.Error("the global stop isn't shown on Setup")
+	}
+	if err := autofix.SetStopped(ctx, f.pool, false, "", "ops@example.com", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	// Risky paths: one per line, refused when malformed.
+	resp, _ = founder.PostForm(base+"/autofix/risky", url.Values{"csrf": {csrf}, "paths": {"*auth*\r\n\nsrc/payments/**\n"}})
+	if b := body(t, resp); !strings.Contains(b, "*auth*\nsrc/payments/**</textarea>") {
+		t.Errorf("risky paths after saving: %d", resp.StatusCode)
+	}
+	resp, _ = founder.PostForm(base+"/autofix/risky", url.Values{"csrf": {csrf}, "paths": {"["}})
+	if body(t, resp); resp.StatusCode != http.StatusBadRequest {
+		t.Errorf("a malformed pattern: %d", resp.StatusCode)
+	}
+
+	// The issue page shows why a pull request needs the founder, escaped:
+	// the reasons quote code from the diff.
+	var reviewed int64
+	_ = f.pool.QueryRow(ctx, `insert into issues (project_id, fingerprint, kind, signature, title, route, status, first_seen_at, last_seen_at, event_count)
+		values ($1, 'fp-review', 'net', 'sig', 'Signup fails', '/signup', 'explained', now(), now(), 3) returning id`, p.ID).Scan(&reviewed)
+	if _, err := f.pool.Exec(ctx, `insert into fix_suggestions (issue_id, origin, prompt_version, target_agent, severity, title, what_broke, who_is_affected, fix_prompt, how_to_check)
+		values ($1, 'catalog', 'v1', 'cursor', 'high', 'Signup fails', 'w', 'w', 'p', 'c')`, reviewed); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into autofix_runs (project_id, issue_id, state, approved_by, pr_url, review_status, review_notes)
+		values ($1, $2, 'awaiting_merge_approval', 'agent', 'https://github.com/acme/shop/pull/1', 'needs_person', $3)`,
+		p.ID, reviewed, []string{`Adds a URL (src/a.ts: "<img src=x>").`}); err != nil {
+		t.Fatal(err)
+	}
+	resp, _ = founder.Get(fmt.Sprintf("%s/issues/%d", base, reviewed))
+	if b := body(t, resp); !strings.Contains(b, "Read this one yourself") || !strings.Contains(b, "&lt;img src=x&gt;") || strings.Contains(b, "<img src=x>") {
+		t.Errorf("issue page safety verdict: %d", resp.StatusCode)
+	}
+
+	// A merged fix being rolled back: the issue page says so and links the revert.
+	var undone int64
+	_ = f.pool.QueryRow(ctx, `insert into issues (project_id, fingerprint, kind, signature, title, route, status, first_seen_at, last_seen_at, event_count)
+		values ($1, 'fp-undo', 'net', 'sig', 'Login fails', '/login', 'verifying', now(), now(), 3) returning id`, p.ID).Scan(&undone)
+	if _, err := f.pool.Exec(ctx, `insert into fix_suggestions (issue_id, origin, prompt_version, target_agent, severity, title, what_broke, who_is_affected, fix_prompt, how_to_check)
+		values ($1, 'catalog', 'v1', 'cursor', 'high', 'Login fails', 'w', 'w', 'p', 'c')`, undone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `insert into autofix_runs (project_id, issue_id, state, approved_by, pr_url, merged_at, rollback_signal, rollback_signal_note,
+		rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_auto_merge)
+		values ($1, $2, 'merged', 'agent', 'https://github.com/acme/shop/pull/2', now(), 'came_back', 'The error came back after the fix was merged.',
+		'pr_opened', 'agent', 'The fix did not stop the error.', 'https://github.com/acme/shop/pull/3', false)`, p.ID, undone); err != nil {
+		t.Fatal(err)
+	}
+	// Without required checks it doesn't promise an automatic merge.
+	resp, _ = founder.Get(fmt.Sprintf("%s/issues/%d", base, undone))
+	if b := body(t, resp); !strings.Contains(b, "The revert is open</b>: your branch doesn't require checks, so merge it on GitHub") ||
+		strings.Contains(b, "merges once your checks pass") || !strings.Contains(b, "https://github.com/acme/shop/pull/3") {
+		i := strings.Index(b, "data-rollback")
+		t.Errorf("issue page rollback: %d %q", resp.StatusCode, b[max(i, 0):min(max(i, 0)+400, len(b))])
+	}
+
 	resp, _ = founder.PostForm(base+"/autofix", url.Values{"csrf": {csrf}, "enabled": {"on"}, "rule": {"off"}})
 	body(t, resp)
 

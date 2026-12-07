@@ -59,12 +59,48 @@ func (ns NullRiverJobState) Value() (driver.Value, error) {
 	return string(ns.RiverJobState), nil
 }
 
+type AgentAction struct {
+	ID        int64
+	ProjectID int64
+	SessionID int64
+	Tool      string
+	IssueID   pgtype.Int8
+	Args      []byte
+	Reason    string
+	Result    string
+	Refused   bool
+	At        pgtype.Timestamptz
+}
+
 type AgentDaemon struct {
 	TokenID    int64
 	ProjectID  int64
 	Hostname   string
 	Version    string
 	LastSeenAt pgtype.Timestamptz
+}
+
+type AgentQuestion struct {
+	ID         int64
+	ProjectID  int64
+	IssueID    pgtype.Int8
+	SessionID  pgtype.Int8
+	Question   string
+	AskedAt    pgtype.Timestamptz
+	Answer     string
+	AnsweredAt pgtype.Timestamptz
+}
+
+type AgentSession struct {
+	ID        int64
+	ProjectID int64
+	TokenID   pgtype.Int8
+	KeyHash   string
+	StartedAt pgtype.Timestamptz
+	ExpiresAt pgtype.Timestamptz
+	Calls     int32
+	EndedAt   pgtype.Timestamptz
+	Outcome   string
 }
 
 type AgentToken struct {
@@ -111,27 +147,46 @@ type AnalyticsEvent struct {
 }
 
 type AutofixRun struct {
-	ID             int64
-	ProjectID      int64
-	IssueID        int64
-	SuggestionID   pgtype.Int8
-	State          string
-	ApprovedBy     pgtype.Text
-	ApprovedUserID pgtype.Int8
-	ApprovedAt     pgtype.Timestamptz
-	AutoMerge      bool
-	TokenID        pgtype.Int8
-	ClaimedAt      pgtype.Timestamptz
-	LeaseUntil     pgtype.Timestamptz
-	Branch         string
-	PrUrl          string
-	Summary        string
-	Files          []string
-	Error          string
-	CreatedAt      pgtype.Timestamptz
-	UpdatedAt      pgtype.Timestamptz
-	Hint           string
-	FailReason     string
+	ID                  int64
+	ProjectID           int64
+	IssueID             int64
+	SuggestionID        pgtype.Int8
+	State               string
+	ApprovedBy          pgtype.Text
+	ApprovedUserID      pgtype.Int8
+	ApprovedAt          pgtype.Timestamptz
+	AutoMerge           bool
+	TokenID             pgtype.Int8
+	ClaimedAt           pgtype.Timestamptz
+	LeaseUntil          pgtype.Timestamptz
+	Branch              string
+	PrUrl               string
+	Summary             string
+	Files               []string
+	Error               string
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+	Hint                string
+	FailReason          string
+	Plan                string
+	ReviewStatus        string
+	ReviewNotes         []string
+	MergedAt            pgtype.Timestamptz
+	MergeCommit         string
+	RollbackSignal      string
+	RollbackSignalNote  string
+	RollbackSignalAt    pgtype.Timestamptz
+	RollbackSignalUsers int32
+	RollbackAutoMerge   bool
+	RollbackState       string
+	RollbackBy          string
+	RollbackReason      string
+	RollbackPrUrl       string
+	RollbackAt          pgtype.Timestamptz
+	RollbackClaimedAt   pgtype.Timestamptz
+	HeadCommit          string
+	MergeApprovedBy     string
+	MergeApprovedAt     pgtype.Timestamptz
 }
 
 type DailyClickStat struct {
@@ -340,29 +395,30 @@ type GrowthInsight struct {
 }
 
 type Issue struct {
-	ID              int64
-	ProjectID       int64
-	Fingerprint     string
-	Kind            string
-	Signature       string
-	Title           string
-	Route           pgtype.Text
-	Status          string
-	FirstSeenAt     pgtype.Timestamptz
-	LastSeenAt      pgtype.Timestamptz
-	EventCount      int64
-	UserCount       int64
-	FirstReleaseID  pgtype.Text
-	LastReleaseID   pgtype.Text
-	FixedAt         pgtype.Timestamptz
-	FixedReleaseID  pgtype.Text
-	RegressedAt     pgtype.Timestamptz
-	RegressionCount int32
-	ImpactScore     pgtype.Numeric
-	ExplainedAt     pgtype.Timestamptz
-	WatchSince      pgtype.Timestamptz
-	VerifyReleaseID pgtype.Text
-	ProbablyFixedAt pgtype.Timestamptz
+	ID                 int64
+	ProjectID          int64
+	Fingerprint        string
+	Kind               string
+	Signature          string
+	Title              string
+	Route              pgtype.Text
+	Status             string
+	FirstSeenAt        pgtype.Timestamptz
+	LastSeenAt         pgtype.Timestamptz
+	EventCount         int64
+	UserCount          int64
+	FirstReleaseID     pgtype.Text
+	LastReleaseID      pgtype.Text
+	FixedAt            pgtype.Timestamptz
+	FixedReleaseID     pgtype.Text
+	RegressedAt        pgtype.Timestamptz
+	RegressionCount    int32
+	ImpactScore        pgtype.Numeric
+	ExplainedAt        pgtype.Timestamptz
+	WatchSince         pgtype.Timestamptz
+	VerifyReleaseID    pgtype.Text
+	ProbablyFixedAt    pgtype.Timestamptz
+	AgentDeferredUntil pgtype.Timestamptz
 }
 
 type IssueHourly struct {
@@ -422,6 +478,14 @@ type Membership struct {
 	OrgID     int64
 	Role      string
 	CreatedAt pgtype.Timestamptz
+}
+
+type OperatorSetting struct {
+	ID              bool
+	AutonomyStopped bool
+	StoppedReason   string
+	StoppedBy       string
+	StoppedAt       pgtype.Timestamptz
 }
 
 type Org struct {
@@ -500,6 +564,10 @@ type Project struct {
 	AutofixBranch         string
 	AutofixAutoupdate     bool
 	AutofixImpactMin      int32
+	AgentNewsAt           pgtype.Timestamptz
+	AgentDaemonAt         pgtype.Timestamptz
+	AutofixRiskyPaths     []string
+	AgentCanMerge         bool
 }
 
 type ProjectGithub struct {

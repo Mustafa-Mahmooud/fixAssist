@@ -21,7 +21,7 @@ import (
 )
 
 // Version is the daemon this commit builds.
-const Version = "0.4.3"
+const Version = "0.8.0"
 
 // publicKey verifies update manifests (base64 ed25519). It's a var only so a
 // test build can swap it with -ldflags "-X ...daemonver.publicKey=..."; no

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -148,7 +149,7 @@ func (a *App) setAutofix(w http.ResponseWriter, r *http.Request) {
 	}
 	rule := autofix.RuleOff
 	switch v := r.PostFormValue("rule"); v {
-	case autofix.RuleHigh, autofix.RuleAuto:
+	case autofix.RuleHigh, autofix.RuleAuto, autofix.RuleAgent:
 		rule = v
 	}
 	// The threshold is checked first, so a bad one changes nothing. A form
@@ -163,6 +164,12 @@ func (a *App) setAutofix(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := db.New(a.Pool).SetProjectAutofix(r.Context(), db.SetProjectAutofixParams{ID: p.ID, Enabled: r.PostFormValue("enabled") == "on", Rule: rule, Autoupdate: r.PostFormValue("autoupdate") == "on"}); err != nil {
+		a.fail(w, err)
+		return
+	}
+	// The second opt-in: the agent merges fixes whose safety review passed.
+	// Only kept with the agent rule; any other rule turns it off.
+	if err := autofix.SetAgentCanMerge(r.Context(), a.Pool, p.ID, rule == autofix.RuleAgent && r.PostFormValue("agent_merge") == "on"); err != nil {
 		a.fail(w, err)
 		return
 	}
@@ -315,8 +322,74 @@ func (a *App) autofixSetup(r *http.Request, projectID int64) (map[string]any, er
 	if err != nil {
 		return nil, err
 	}
+	actions, err := q.RecentAgentActions(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	questions, err := q.AgentQuestions(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := q.RecentAgentSessions(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	autonomy, err := q.OperatorSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{"Enabled": set.AutofixEnabled, "Rule": set.AutofixRule, "ImpactMin": set.AutofixImpactMin, "Branch": set.AutofixBranch, "AutoUpdate": set.AutofixAutoupdate, "Latest": daemonver.Version, "OldDaemon": oldDaemon(rows), "Daemons": daemons, "Online": online,
-		"Runs": runs, "RunsPager": pg, "Downloads": DownloadFiles}, nil
+		"Runs": runs, "RunsPager": pg, "Downloads": DownloadFiles,
+		"SupervisorOnline": autofix.SupervisorOnline(set, time.Now()), "SupervisorDaemon": SupervisorDaemon,
+		"AgentActions": actions, "Questions": questions, "AgentSessions": sessions,
+		"RiskyPaths": strings.Join(set.AutofixRiskyPaths, "\n"), "AgentCanMerge": set.AgentCanMerge, "Autonomy": autonomy}, nil
+}
+
+// SupervisorDaemon is the first fixassist that runs the supervisor agent.
+const SupervisorDaemon = "0.5.0"
+
+// setAutofixRisky is Setup's "Changes that always need you": the paths
+// whose changes a person merges, whatever the safety review says.
+func (a *App) setAutofixRisky(w http.ResponseWriter, r *http.Request) {
+	p, ok := a.autofixProject(w, r)
+	if !ok {
+		return
+	}
+	switch err := autofix.SetRiskyPaths(r.Context(), a.Pool, p.ID, r.PostFormValue("paths")); {
+	case errors.Is(err, autofix.ErrBadRiskyPaths):
+		http.Error(w, "One pattern per line, at most 50, each at most 100 characters (like *auth* or src/payments/**).", http.StatusBadRequest)
+		return
+	case err != nil:
+		a.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/projects/"+strconv.FormatInt(p.ID, 10)+"/setup#autofix-risky", http.StatusSeeOther)
+}
+
+// answerAgentQuestion is the founder answering the agent on the Setup page.
+// It's the founder's own text, so the agent gets it as theirs.
+func (a *App) answerAgentQuestion(w http.ResponseWriter, r *http.Request) {
+	p, ok := a.autofixProject(w, r)
+	if !ok {
+		return
+	}
+	qid, err := strconv.ParseInt(r.PathValue("q"), 10, 64)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	switch err := autofix.Answer(r.Context(), a.Pool, p.ID, qid, r.PostFormValue("answer"), time.Now()); {
+	case errors.Is(err, autofix.ErrBadAnswer):
+		http.Error(w, "Write an answer of at most 1000 characters.", http.StatusBadRequest)
+		return
+	case errors.Is(err, autofix.ErrNotAllowed):
+		http.Error(w, "That question was already answered.", http.StatusConflict)
+		return
+	case err != nil:
+		a.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/projects/"+strconv.FormatInt(p.ID, 10)+"/setup#agent", http.StatusSeeOther)
 }
 
 // BranchDaemon is the first fixassist that fixes from the branch set on the
@@ -352,7 +425,8 @@ func (a *App) autofixIssue(ctx context.Context, projectID, issueID int64) (map[s
 	if err != nil {
 		return nil, err
 	}
-	d := map[string]any{"Enabled": set.AutofixEnabled, "Online": online, "Branch": set.AutofixBranch, "MaxHint": autofix.MaxHint, "OldDaemon": oldDaemon(daemons)}
+	d := map[string]any{"Enabled": set.AutofixEnabled, "Online": online, "Branch": set.AutofixBranch, "MaxHint": autofix.MaxHint, "OldDaemon": oldDaemon(daemons),
+		"Rule": set.AutofixRule}
 	run, err := q.LatestAutofixRun(ctx, issueID)
 	switch {
 	case err == nil:
@@ -369,6 +443,23 @@ func (a *App) autofixIssue(ctx context.Context, projectID, issueID int64) (map[s
 		return nil, err
 	}
 	return d, nil
+}
+
+// rollbackStateName says where undoing a merged fix stands.
+func rollbackStateName(s string) string {
+	switch s {
+	case autofix.RollbackRequested:
+		return "Rolling back the fix, waiting for the daemon"
+	case autofix.RollbackClaimed:
+		return "Rolling back the fix"
+	case autofix.RollbackPROpened:
+		return "The revert is open"
+	case autofix.RollbackDone:
+		return "Rolled back"
+	case autofix.RollbackFailed:
+		return "The rollback didn't go through"
+	}
+	return s
 }
 
 func autofixStateName(s string) string {

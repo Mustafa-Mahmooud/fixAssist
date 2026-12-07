@@ -195,7 +195,7 @@ func TestRegressionBecomesIssue(t *testing.T) {
 	}
 
 	// The agent's prompt and check speak about speed.
-	p := agentapi.AutofixPrompt("Shop", agentapi.IssueView{ID: is.ID, Kind: "perf", Title: is.Title, Prompt: s.FixPrompt, WhatBroke: s.WhatBroke, Attempt: 1}, "")
+	p := agentapi.AutofixPrompt("Shop", agentapi.IssueView{ID: is.ID, Kind: "perf", Title: is.Title, Prompt: s.FixPrompt, WhatBroke: s.WhatBroke, Attempt: 1}, "", "")
 	if !strings.Contains(p, "making a page") || strings.Contains(p, "production error") || !strings.Contains(p, "<production-evidence>") {
 		t.Errorf("auto-fix prompt:\n%s", p)
 	}

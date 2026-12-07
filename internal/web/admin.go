@@ -1,11 +1,15 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/yourname/fixassist/internal/autofix"
 
 	"github.com/yourname/fixassist/internal/store/db"
 )
@@ -99,10 +103,33 @@ func (a *App) adminPage(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	autonomy, err := q.OperatorSettings(r.Context())
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
 	a.render(w, 200, "admin", page{Title: "Admin", Session: sessionFrom(r), Data: map[string]any{
 		"Projects": projects, "Queues": queues, "Lags": lags, "Outcomes": outcomes, "Overall": overall, "Codes": codes,
-		"Quarantined": quarantined, "AppsPager": appsPg, "QuarantinedPager": quarPg,
+		"Quarantined": quarantined, "AppsPager": appsPg, "QuarantinedPager": quarPg, "Autonomy": autonomy,
 	}})
+}
+
+// adminAutonomy is the global stop: nothing autonomous happens on any
+// project while it is on (autofix/merge.go). Staff may stop it although
+// they can't change a project's auto-fix: stopping isn't starting.
+func (a *App) adminAutonomy(w http.ResponseWriter, r *http.Request) {
+	stop := r.PostFormValue("stop") == "on"
+	err := autofix.SetStopped(r.Context(), a.Pool, stop, r.PostFormValue("reason"), sessionFrom(r).Email, time.Now())
+	if errors.Is(err, autofix.ErrStopReason) {
+		http.Error(w, "Say why you're stopping autonomy: founders see the reason.", http.StatusBadRequest)
+		return
+	}
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.Log.Warn("autonomy switched by staff", "stopped", stop, "by", sessionFrom(r).Email)
+	http.Redirect(w, r, "/admin#autonomy", http.StatusSeeOther)
 }
 
 func (a *App) adminIssue(w http.ResponseWriter, r *http.Request) {

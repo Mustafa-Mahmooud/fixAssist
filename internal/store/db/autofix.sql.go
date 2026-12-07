@@ -13,9 +13,9 @@ import (
 
 const approveAutofixMerge = `-- name: ApproveAutofixMerge :one
 update autofix_runs
-set state = 'merge_approved', approved_user_id = $1, updated_at = now()
+set state = 'merge_approved', approved_user_id = $1, merge_approved_by = 'user', merge_approved_at = now(), updated_at = now()
 where id = $2 and project_id = $3 and state = 'awaiting_merge_approval'
-returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason
+returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at
 `
 
 type ApproveAutofixMergeParams struct {
@@ -49,6 +49,25 @@ func (q *Queries) ApproveAutofixMerge(ctx context.Context, arg ApproveAutofixMer
 		&i.UpdatedAt,
 		&i.Hint,
 		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
 	)
 	return i, err
 }
@@ -57,7 +76,7 @@ const approveAutofixRun = `-- name: ApproveAutofixRun :one
 update autofix_runs
 set state = 'approved', approved_by = 'user', approved_user_id = $1, approved_at = now(), hint = $2, updated_at = now()
 where id = $3 and project_id = $4 and state = 'pending_approval'
-returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason
+returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at
 `
 
 type ApproveAutofixRunParams struct {
@@ -97,12 +116,31 @@ func (q *Queries) ApproveAutofixRun(ctx context.Context, arg ApproveAutofixRunPa
 		&i.UpdatedAt,
 		&i.Hint,
 		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
 	)
 	return i, err
 }
 
 const approvedAutofixRunsWaiting = `-- name: ApprovedAutofixRunsWaiting :many
-select r.id, r.project_id, r.issue_id, r.suggestion_id, r.state, r.approved_by, r.approved_user_id, r.approved_at, r.auto_merge, r.token_id, r.claimed_at, r.lease_until, r.branch, r.pr_url, r.summary, r.files, r.error, r.created_at, r.updated_at, r.hint, r.fail_reason from autofix_runs r
+select r.id, r.project_id, r.issue_id, r.suggestion_id, r.state, r.approved_by, r.approved_user_id, r.approved_at, r.auto_merge, r.token_id, r.claimed_at, r.lease_until, r.branch, r.pr_url, r.summary, r.files, r.error, r.created_at, r.updated_at, r.hint, r.fail_reason, r.plan, r.review_status, r.review_notes, r.merged_at, r.merge_commit, r.rollback_signal, r.rollback_signal_note, r.rollback_signal_at, r.rollback_signal_users, r.rollback_auto_merge, r.rollback_state, r.rollback_by, r.rollback_reason, r.rollback_pr_url, r.rollback_at, r.rollback_claimed_at, r.head_commit, r.merge_approved_by, r.merge_approved_at from autofix_runs r
 where r.state = 'approved'
   and exists (select 1 from projects p where p.id = r.project_id and p.autofix_enabled)
   and not exists (
@@ -144,6 +182,25 @@ func (q *Queries) ApprovedAutofixRunsWaiting(ctx context.Context, since pgtype.T
 			&i.UpdatedAt,
 			&i.Hint,
 			&i.FailReason,
+			&i.Plan,
+			&i.ReviewStatus,
+			&i.ReviewNotes,
+			&i.MergedAt,
+			&i.MergeCommit,
+			&i.RollbackSignal,
+			&i.RollbackSignalNote,
+			&i.RollbackSignalAt,
+			&i.RollbackSignalUsers,
+			&i.RollbackAutoMerge,
+			&i.RollbackState,
+			&i.RollbackBy,
+			&i.RollbackReason,
+			&i.RollbackPrUrl,
+			&i.RollbackAt,
+			&i.RollbackClaimedAt,
+			&i.HeadCommit,
+			&i.MergeApprovedBy,
+			&i.MergeApprovedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -159,7 +216,7 @@ const autoApprovePending = `-- name: AutoApprovePending :one
 update autofix_runs
 set state = 'approved', approved_by = 'auto', approved_at = $1, updated_at = now()
 where id = $2 and state = 'pending_approval'
-returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason
+returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at
 `
 
 type AutoApprovePendingParams struct {
@@ -193,6 +250,25 @@ func (q *Queries) AutoApprovePending(ctx context.Context, arg AutoApprovePending
 		&i.UpdatedAt,
 		&i.Hint,
 		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
 	)
 	return i, err
 }
@@ -206,24 +282,28 @@ from issues i
 join projects p on p.id = i.project_id
 join lateral (select f.id, f.severity from fix_suggestions f where f.issue_id = i.id
               order by f.created_at desc, f.id desc limit 1) s on true
-where p.autofix_enabled and p.autofix_rule = 'auto'
-  and ($1::bigint is null or i.id = $1::bigint)
+where p.autofix_enabled
+  and (p.autofix_rule = 'auto'
+       or (p.autofix_rule = 'agent' and (p.agent_daemon_at is null or p.agent_daemon_at <= $1)))
+  and ($2::bigint is null or i.id = $2::bigint)
   and i.kind <> 'perf'
   and i.status in ('explained', 'open')
-  and i.last_seen_at > $2
+  and i.last_seen_at > $3
   and i.impact_score >= p.autofix_impact_min
   and s.severity <> 'low'
   and not exists (
     select 1 from autofix_runs r where r.issue_id = i.id
       and (r.state in ('approved', 'claimed', 'pr_opened', 'awaiting_merge_approval', 'merge_approved')
+           or r.rollback_state in ('requested', 'claimed', 'pr_opened')
            or (r.suggestion_id = s.id and r.state <> 'pending_approval')))
 order by i.impact_score desc, i.id
 limit 50
 `
 
 type AutofixAutoCandidatesParams struct {
-	IssueID pgtype.Int8
-	Since   pgtype.Timestamptz
+	SupervisorSince pgtype.Timestamptz
+	IssueID         pgtype.Int8
+	Since           pgtype.Timestamptz
 }
 
 type AutofixAutoCandidatesRow struct {
@@ -242,8 +322,11 @@ type AutofixAutoCandidatesRow struct {
 // isn't started again until the issue is explained again. A run still
 // waiting for approval is returned (pending_run_id) so the rule approves it.
 // @issue_id limits it to one issue (NULL: all).
+// Rule 'agent' leaves the decisions to the supervisor agent, so it is here
+// only while no daemon that can run the supervisor has polled since
+// @supervisor_since: then the threshold decides instead.
 func (q *Queries) AutofixAutoCandidates(ctx context.Context, arg AutofixAutoCandidatesParams) ([]AutofixAutoCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, autofixAutoCandidates, arg.IssueID, arg.Since)
+	rows, err := q.db.Query(ctx, autofixAutoCandidates, arg.SupervisorSince, arg.IssueID, arg.Since)
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +354,7 @@ const claimAutofixRun = `-- name: ClaimAutofixRun :one
 update autofix_runs
 set state = 'claimed', token_id = $1, claimed_at = now(), lease_until = $2, updated_at = now()
 where id = $3 and state = 'approved'
-returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason
+returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at
 `
 
 type ClaimAutofixRunParams struct {
@@ -305,6 +388,25 @@ func (q *Queries) ClaimAutofixRun(ctx context.Context, arg ClaimAutofixRunParams
 		&i.UpdatedAt,
 		&i.Hint,
 		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
 	)
 	return i, err
 }
@@ -324,7 +426,7 @@ func (q *Queries) ClaimedAutofixRuns(ctx context.Context, projectID int64) (int6
 
 const countAutoRunsSince = `-- name: CountAutoRunsSince :one
 select count(*)::bigint from autofix_runs
-where project_id = $1 and approved_by = 'auto' and approved_at > $2
+where project_id = $1 and approved_by in ('auto', 'agent') and approved_at > $2
 `
 
 type CountAutoRunsSinceParams struct {
@@ -332,7 +434,8 @@ type CountAutoRunsSinceParams struct {
 	Since     pgtype.Timestamptz
 }
 
-// Runs the 'auto' rule started since @since: the hourly budget.
+// Runs started without a person since @since, by the 'auto' rule or the
+// agent: one hourly budget for both.
 func (q *Queries) CountAutoRunsSince(ctx context.Context, arg CountAutoRunsSinceParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countAutoRunsSince, arg.ProjectID, arg.Since)
 	var column_1 int64
@@ -455,7 +558,7 @@ func (q *Queries) FailExpiredAutofixLeases(ctx context.Context, now pgtype.Times
 }
 
 const getAutofixRun = `-- name: GetAutofixRun :one
-select id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason from autofix_runs where id = $1 and project_id = $2
+select id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at from autofix_runs where id = $1 and project_id = $2
 `
 
 type GetAutofixRunParams struct {
@@ -488,12 +591,31 @@ func (q *Queries) GetAutofixRun(ctx context.Context, arg GetAutofixRunParams) (A
 		&i.UpdatedAt,
 		&i.Hint,
 		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
 	)
 	return i, err
 }
 
 const getAutofixRunByID = `-- name: GetAutofixRunByID :one
-select id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason from autofix_runs where id = $1
+select id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at from autofix_runs where id = $1
 `
 
 func (q *Queries) GetAutofixRunByID(ctx context.Context, id int64) (AutofixRun, error) {
@@ -521,15 +643,34 @@ func (q *Queries) GetAutofixRunByID(ctx context.Context, id int64) (AutofixRun, 
 		&i.UpdatedAt,
 		&i.Hint,
 		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
 	)
 	return i, err
 }
 
 const insertAutofixRun = `-- name: InsertAutofixRun :one
-insert into autofix_runs (project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, hint)
-values ($1, $2, $3, $4, $5, $6, $7, $8)
+insert into autofix_runs (project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, hint, plan)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 on conflict do nothing
-returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason
+returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at
 `
 
 type InsertAutofixRunParams struct {
@@ -541,6 +682,7 @@ type InsertAutofixRunParams struct {
 	ApprovedUserID pgtype.Int8
 	ApprovedAt     pgtype.Timestamptz
 	Hint           string
+	Plan           string
 }
 
 // Nothing is inserted while another run for the issue is in progress.
@@ -554,6 +696,7 @@ func (q *Queries) InsertAutofixRun(ctx context.Context, arg InsertAutofixRunPara
 		arg.ApprovedUserID,
 		arg.ApprovedAt,
 		arg.Hint,
+		arg.Plan,
 	)
 	var i AutofixRun
 	err := row.Scan(
@@ -578,6 +721,25 @@ func (q *Queries) InsertAutofixRun(ctx context.Context, arg InsertAutofixRunPara
 		&i.UpdatedAt,
 		&i.Hint,
 		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
 	)
 	return i, err
 }
@@ -602,7 +764,7 @@ func (q *Queries) InstantAlertedSince(ctx context.Context, arg InstantAlertedSin
 }
 
 const latestAutofixRun = `-- name: LatestAutofixRun :one
-select id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason from autofix_runs where issue_id = $1 order by created_at desc, id desc limit 1
+select id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at from autofix_runs where issue_id = $1 order by created_at desc, id desc limit 1
 `
 
 func (q *Queries) LatestAutofixRun(ctx context.Context, issueID int64) (AutofixRun, error) {
@@ -630,12 +792,31 @@ func (q *Queries) LatestAutofixRun(ctx context.Context, issueID int64) (AutofixR
 		&i.UpdatedAt,
 		&i.Hint,
 		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
 	)
 	return i, err
 }
 
 const listAutofixRuns = `-- name: ListAutofixRuns :many
-select r.id, r.project_id, r.issue_id, r.suggestion_id, r.state, r.approved_by, r.approved_user_id, r.approved_at, r.auto_merge, r.token_id, r.claimed_at, r.lease_until, r.branch, r.pr_url, r.summary, r.files, r.error, r.created_at, r.updated_at, r.hint, r.fail_reason, i.title as issue_title from autofix_runs r join issues i on i.id = r.issue_id
+select r.id, r.project_id, r.issue_id, r.suggestion_id, r.state, r.approved_by, r.approved_user_id, r.approved_at, r.auto_merge, r.token_id, r.claimed_at, r.lease_until, r.branch, r.pr_url, r.summary, r.files, r.error, r.created_at, r.updated_at, r.hint, r.fail_reason, r.plan, r.review_status, r.review_notes, r.merged_at, r.merge_commit, r.rollback_signal, r.rollback_signal_note, r.rollback_signal_at, r.rollback_signal_users, r.rollback_auto_merge, r.rollback_state, r.rollback_by, r.rollback_reason, r.rollback_pr_url, r.rollback_at, r.rollback_claimed_at, r.head_commit, r.merge_approved_by, r.merge_approved_at, i.title as issue_title from autofix_runs r join issues i on i.id = r.issue_id
 where r.project_id = $1 order by r.created_at desc, r.id desc
 limit $3 offset $2
 `
@@ -647,28 +828,47 @@ type ListAutofixRunsParams struct {
 }
 
 type ListAutofixRunsRow struct {
-	ID             int64
-	ProjectID      int64
-	IssueID        int64
-	SuggestionID   pgtype.Int8
-	State          string
-	ApprovedBy     pgtype.Text
-	ApprovedUserID pgtype.Int8
-	ApprovedAt     pgtype.Timestamptz
-	AutoMerge      bool
-	TokenID        pgtype.Int8
-	ClaimedAt      pgtype.Timestamptz
-	LeaseUntil     pgtype.Timestamptz
-	Branch         string
-	PrUrl          string
-	Summary        string
-	Files          []string
-	Error          string
-	CreatedAt      pgtype.Timestamptz
-	UpdatedAt      pgtype.Timestamptz
-	Hint           string
-	FailReason     string
-	IssueTitle     string
+	ID                  int64
+	ProjectID           int64
+	IssueID             int64
+	SuggestionID        pgtype.Int8
+	State               string
+	ApprovedBy          pgtype.Text
+	ApprovedUserID      pgtype.Int8
+	ApprovedAt          pgtype.Timestamptz
+	AutoMerge           bool
+	TokenID             pgtype.Int8
+	ClaimedAt           pgtype.Timestamptz
+	LeaseUntil          pgtype.Timestamptz
+	Branch              string
+	PrUrl               string
+	Summary             string
+	Files               []string
+	Error               string
+	CreatedAt           pgtype.Timestamptz
+	UpdatedAt           pgtype.Timestamptz
+	Hint                string
+	FailReason          string
+	Plan                string
+	ReviewStatus        string
+	ReviewNotes         []string
+	MergedAt            pgtype.Timestamptz
+	MergeCommit         string
+	RollbackSignal      string
+	RollbackSignalNote  string
+	RollbackSignalAt    pgtype.Timestamptz
+	RollbackSignalUsers int32
+	RollbackAutoMerge   bool
+	RollbackState       string
+	RollbackBy          string
+	RollbackReason      string
+	RollbackPrUrl       string
+	RollbackAt          pgtype.Timestamptz
+	RollbackClaimedAt   pgtype.Timestamptz
+	HeadCommit          string
+	MergeApprovedBy     string
+	MergeApprovedAt     pgtype.Timestamptz
+	IssueTitle          string
 }
 
 func (q *Queries) ListAutofixRuns(ctx context.Context, arg ListAutofixRunsParams) ([]ListAutofixRunsRow, error) {
@@ -702,6 +902,25 @@ func (q *Queries) ListAutofixRuns(ctx context.Context, arg ListAutofixRunsParams
 			&i.UpdatedAt,
 			&i.Hint,
 			&i.FailReason,
+			&i.Plan,
+			&i.ReviewStatus,
+			&i.ReviewNotes,
+			&i.MergedAt,
+			&i.MergeCommit,
+			&i.RollbackSignal,
+			&i.RollbackSignalNote,
+			&i.RollbackSignalAt,
+			&i.RollbackSignalUsers,
+			&i.RollbackAutoMerge,
+			&i.RollbackState,
+			&i.RollbackBy,
+			&i.RollbackReason,
+			&i.RollbackPrUrl,
+			&i.RollbackAt,
+			&i.RollbackClaimedAt,
+			&i.HeadCommit,
+			&i.MergeApprovedBy,
+			&i.MergeApprovedAt,
 			&i.IssueTitle,
 		); err != nil {
 			return nil, err
@@ -727,15 +946,24 @@ func (q *Queries) MarkAutofixEmailed(ctx context.Context, id int64) (int64, erro
 }
 
 const nextApprovedAutofixRun = `-- name: NextApprovedAutofixRun :one
-select id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason from autofix_runs
-where project_id = $1 and state = 'approved'
-order by approved_at, id
+select r.id, r.project_id, r.issue_id, r.suggestion_id, r.state, r.approved_by, r.approved_user_id, r.approved_at, r.auto_merge, r.token_id, r.claimed_at, r.lease_until, r.branch, r.pr_url, r.summary, r.files, r.error, r.created_at, r.updated_at, r.hint, r.fail_reason, r.plan, r.review_status, r.review_notes, r.merged_at, r.merge_commit, r.rollback_signal, r.rollback_signal_note, r.rollback_signal_at, r.rollback_signal_users, r.rollback_auto_merge, r.rollback_state, r.rollback_by, r.rollback_reason, r.rollback_pr_url, r.rollback_at, r.rollback_claimed_at, r.head_commit, r.merge_approved_by, r.merge_approved_at from autofix_runs r
+where r.project_id = $1 and r.state = 'approved'
+  and (not $2::boolean or r.approved_by = 'user')
+  and not exists (select 1 from autofix_runs x where x.issue_id = r.issue_id and x.rollback_state in ('requested', 'claimed', 'pr_opened'))
+order by r.approved_at, r.id
 limit 1
 for update skip locked
 `
 
-func (q *Queries) NextApprovedAutofixRun(ctx context.Context, projectID int64) (AutofixRun, error) {
-	row := q.db.QueryRow(ctx, nextApprovedAutofixRun, projectID)
+type NextApprovedAutofixRunParams struct {
+	ProjectID       int64
+	AutonomyStopped bool
+}
+
+// Skips issues whose earlier fix is being rolled back: a fix started now
+// would branch from code that is about to be reverted. It waits.
+func (q *Queries) NextApprovedAutofixRun(ctx context.Context, arg NextApprovedAutofixRunParams) (AutofixRun, error) {
+	row := q.db.QueryRow(ctx, nextApprovedAutofixRun, arg.ProjectID, arg.AutonomyStopped)
 	var i AutofixRun
 	err := row.Scan(
 		&i.ID,
@@ -759,6 +987,25 @@ func (q *Queries) NextApprovedAutofixRun(ctx context.Context, projectID int64) (
 		&i.UpdatedAt,
 		&i.Hint,
 		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
 	)
 	return i, err
 }
@@ -768,14 +1015,22 @@ update autofix_runs set state = 'pr_opened', auto_merge = true, updated_at = now
 where id = (
   select r.id from autofix_runs r
   where r.project_id = $1 and r.state = 'merge_approved'
+    and (not $2::boolean or r.merge_approved_by = 'user')
+    and ($3::boolean or r.merge_approved_by <> 'agent')
   order by r.updated_at, r.id limit 1
   for update skip locked)
-returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason
+returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at
 `
 
+type NextMergeApprovedRunParams struct {
+	ProjectID       int64
+	AutonomyStopped bool
+	Pins            bool
+}
+
 // A merge approval for the daemon: it turns on auto-merge. Taken once.
-func (q *Queries) NextMergeApprovedRun(ctx context.Context, projectID int64) (AutofixRun, error) {
-	row := q.db.QueryRow(ctx, nextMergeApprovedRun, projectID)
+func (q *Queries) NextMergeApprovedRun(ctx context.Context, arg NextMergeApprovedRunParams) (AutofixRun, error) {
+	row := q.db.QueryRow(ctx, nextMergeApprovedRun, arg.ProjectID, arg.AutonomyStopped, arg.Pins)
 	var i AutofixRun
 	err := row.Scan(
 		&i.ID,
@@ -799,12 +1054,31 @@ func (q *Queries) NextMergeApprovedRun(ctx context.Context, projectID int64) (Au
 		&i.UpdatedAt,
 		&i.Hint,
 		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
 	)
 	return i, err
 }
 
 const openAutofixPRs = `-- name: OpenAutofixPRs :many
-select id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason from autofix_runs
+select id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at from autofix_runs
 where project_id = $1 and state in ('pr_opened', 'awaiting_merge_approval', 'merge_approved') and pr_url <> ''
 order by id
 `
@@ -841,6 +1115,25 @@ func (q *Queries) OpenAutofixPRs(ctx context.Context, projectID int64) ([]Autofi
 			&i.UpdatedAt,
 			&i.Hint,
 			&i.FailReason,
+			&i.Plan,
+			&i.ReviewStatus,
+			&i.ReviewNotes,
+			&i.MergedAt,
+			&i.MergeCommit,
+			&i.RollbackSignal,
+			&i.RollbackSignalNote,
+			&i.RollbackSignalAt,
+			&i.RollbackSignalUsers,
+			&i.RollbackAutoMerge,
+			&i.RollbackState,
+			&i.RollbackBy,
+			&i.RollbackReason,
+			&i.RollbackPrUrl,
+			&i.RollbackAt,
+			&i.RollbackClaimedAt,
+			&i.HeadCommit,
+			&i.MergeApprovedBy,
+			&i.MergeApprovedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -854,7 +1147,7 @@ func (q *Queries) OpenAutofixPRs(ctx context.Context, projectID int64) ([]Autofi
 
 const projectAutofix = `-- name: ProjectAutofix :one
 
-select autofix_enabled, autofix_rule, autofix_branch, autofix_autoupdate, autofix_impact_min from projects where id = $1
+select autofix_enabled, autofix_rule, autofix_branch, autofix_autoupdate, autofix_impact_min, agent_daemon_at, autofix_risky_paths, agent_can_merge from projects where id = $1
 `
 
 type ProjectAutofixRow struct {
@@ -863,6 +1156,9 @@ type ProjectAutofixRow struct {
 	AutofixBranch     string
 	AutofixAutoupdate bool
 	AutofixImpactMin  int32
+	AgentDaemonAt     pgtype.Timestamptz
+	AutofixRiskyPaths []string
+	AgentCanMerge     bool
 }
 
 // Auto-fix (internal/autofix) ----------------------------------------------
@@ -875,6 +1171,9 @@ func (q *Queries) ProjectAutofix(ctx context.Context, id int64) (ProjectAutofixR
 		&i.AutofixBranch,
 		&i.AutofixAutoupdate,
 		&i.AutofixImpactMin,
+		&i.AgentDaemonAt,
+		&i.AutofixRiskyPaths,
+		&i.AgentCanMerge,
 	)
 	return i, err
 }
@@ -923,7 +1222,7 @@ func (q *Queries) ProjectDaemons(ctx context.Context, projectID int64) ([]Projec
 const rejectAutofixRun = `-- name: RejectAutofixRun :one
 update autofix_runs set state = 'rejected', updated_at = now()
 where id = $1 and project_id = $2 and state in ('pending_approval', 'approved')
-returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason
+returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at
 `
 
 type RejectAutofixRunParams struct {
@@ -956,6 +1255,25 @@ func (q *Queries) RejectAutofixRun(ctx context.Context, arg RejectAutofixRunPara
 		&i.UpdatedAt,
 		&i.Hint,
 		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
 	)
 	return i, err
 }
@@ -964,7 +1282,7 @@ const setAutofixFailed = `-- name: SetAutofixFailed :one
 update autofix_runs set state = 'failed', error = $1, fail_reason = $2, lease_until = null, updated_at = now()
 where id = $3 and project_id = $4
   and state in ('claimed', 'pr_opened', 'awaiting_merge_approval', 'merge_approved')
-returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason
+returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at
 `
 
 type SetAutofixFailedParams struct {
@@ -1004,93 +1322,46 @@ func (q *Queries) SetAutofixFailed(ctx context.Context, arg SetAutofixFailedPara
 		&i.UpdatedAt,
 		&i.Hint,
 		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
 	)
 	return i, err
 }
 
 const setAutofixMerged = `-- name: SetAutofixMerged :one
-update autofix_runs set state = 'merged', lease_until = null, updated_at = now()
-where id = $1 and project_id = $2 and state in ('pr_opened', 'awaiting_merge_approval', 'merge_approved')
-returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason
+update autofix_runs set state = 'merged', merged_at = $1, merge_commit = $2, lease_until = null, updated_at = now()
+where id = $3 and project_id = $4 and state in ('pr_opened', 'awaiting_merge_approval', 'merge_approved')
+returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at
 `
 
 type SetAutofixMergedParams struct {
-	ID        int64
-	ProjectID int64
+	MergedAt    pgtype.Timestamptz
+	MergeCommit string
+	ID          int64
+	ProjectID   int64
 }
 
 func (q *Queries) SetAutofixMerged(ctx context.Context, arg SetAutofixMergedParams) (AutofixRun, error) {
-	row := q.db.QueryRow(ctx, setAutofixMerged, arg.ID, arg.ProjectID)
-	var i AutofixRun
-	err := row.Scan(
-		&i.ID,
-		&i.ProjectID,
-		&i.IssueID,
-		&i.SuggestionID,
-		&i.State,
-		&i.ApprovedBy,
-		&i.ApprovedUserID,
-		&i.ApprovedAt,
-		&i.AutoMerge,
-		&i.TokenID,
-		&i.ClaimedAt,
-		&i.LeaseUntil,
-		&i.Branch,
-		&i.PrUrl,
-		&i.Summary,
-		&i.Files,
-		&i.Error,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.Hint,
-		&i.FailReason,
-	)
-	return i, err
-}
-
-const setAutofixNote = `-- name: SetAutofixNote :exec
-update autofix_runs set error = $1, updated_at = now() where id = $2 and project_id = $3
-`
-
-type SetAutofixNoteParams struct {
-	Error     string
-	ID        int64
-	ProjectID int64
-}
-
-// A problem that doesn't end the run (auto-merge couldn't be turned on).
-func (q *Queries) SetAutofixNote(ctx context.Context, arg SetAutofixNoteParams) error {
-	_, err := q.db.Exec(ctx, setAutofixNote, arg.Error, arg.ID, arg.ProjectID)
-	return err
-}
-
-const setAutofixPR = `-- name: SetAutofixPR :one
-update autofix_runs
-set state = $1, branch = $2, pr_url = $3, auto_merge = $4,
-    summary = $5, files = $6, lease_until = null, error = '', updated_at = now()
-where id = $7 and project_id = $8 and state = 'claimed'
-returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason
-`
-
-type SetAutofixPRParams struct {
-	State     string
-	Branch    string
-	PrUrl     string
-	AutoMerge bool
-	Summary   string
-	Files     []string
-	ID        int64
-	ProjectID int64
-}
-
-func (q *Queries) SetAutofixPR(ctx context.Context, arg SetAutofixPRParams) (AutofixRun, error) {
-	row := q.db.QueryRow(ctx, setAutofixPR,
-		arg.State,
-		arg.Branch,
-		arg.PrUrl,
-		arg.AutoMerge,
-		arg.Summary,
-		arg.Files,
+	row := q.db.QueryRow(ctx, setAutofixMerged,
+		arg.MergedAt,
+		arg.MergeCommit,
 		arg.ID,
 		arg.ProjectID,
 	)
@@ -1117,6 +1388,124 @@ func (q *Queries) SetAutofixPR(ctx context.Context, arg SetAutofixPRParams) (Aut
 		&i.UpdatedAt,
 		&i.Hint,
 		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
+	)
+	return i, err
+}
+
+const setAutofixNote = `-- name: SetAutofixNote :exec
+update autofix_runs set error = $1, updated_at = now() where id = $2 and project_id = $3
+`
+
+type SetAutofixNoteParams struct {
+	Error     string
+	ID        int64
+	ProjectID int64
+}
+
+// A problem that doesn't end the run (auto-merge couldn't be turned on).
+func (q *Queries) SetAutofixNote(ctx context.Context, arg SetAutofixNoteParams) error {
+	_, err := q.db.Exec(ctx, setAutofixNote, arg.Error, arg.ID, arg.ProjectID)
+	return err
+}
+
+const setAutofixPR = `-- name: SetAutofixPR :one
+update autofix_runs
+set state = $1, branch = $2, pr_url = $3, auto_merge = $4,
+    summary = $5, files = $6, review_status = $7, review_notes = $8, head_commit = $9,
+    lease_until = null, error = '', updated_at = now()
+where id = $10 and project_id = $11 and state = 'claimed'
+returning id, project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, auto_merge, token_id, claimed_at, lease_until, branch, pr_url, summary, files, error, created_at, updated_at, hint, fail_reason, plan, review_status, review_notes, merged_at, merge_commit, rollback_signal, rollback_signal_note, rollback_signal_at, rollback_signal_users, rollback_auto_merge, rollback_state, rollback_by, rollback_reason, rollback_pr_url, rollback_at, rollback_claimed_at, head_commit, merge_approved_by, merge_approved_at
+`
+
+type SetAutofixPRParams struct {
+	State        string
+	Branch       string
+	PrUrl        string
+	AutoMerge    bool
+	Summary      string
+	Files        []string
+	ReviewStatus string
+	ReviewNotes  []string
+	HeadCommit   string
+	ID           int64
+	ProjectID    int64
+}
+
+func (q *Queries) SetAutofixPR(ctx context.Context, arg SetAutofixPRParams) (AutofixRun, error) {
+	row := q.db.QueryRow(ctx, setAutofixPR,
+		arg.State,
+		arg.Branch,
+		arg.PrUrl,
+		arg.AutoMerge,
+		arg.Summary,
+		arg.Files,
+		arg.ReviewStatus,
+		arg.ReviewNotes,
+		arg.HeadCommit,
+		arg.ID,
+		arg.ProjectID,
+	)
+	var i AutofixRun
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.IssueID,
+		&i.SuggestionID,
+		&i.State,
+		&i.ApprovedBy,
+		&i.ApprovedUserID,
+		&i.ApprovedAt,
+		&i.AutoMerge,
+		&i.TokenID,
+		&i.ClaimedAt,
+		&i.LeaseUntil,
+		&i.Branch,
+		&i.PrUrl,
+		&i.Summary,
+		&i.Files,
+		&i.Error,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Hint,
+		&i.FailReason,
+		&i.Plan,
+		&i.ReviewStatus,
+		&i.ReviewNotes,
+		&i.MergedAt,
+		&i.MergeCommit,
+		&i.RollbackSignal,
+		&i.RollbackSignalNote,
+		&i.RollbackSignalAt,
+		&i.RollbackSignalUsers,
+		&i.RollbackAutoMerge,
+		&i.RollbackState,
+		&i.RollbackBy,
+		&i.RollbackReason,
+		&i.RollbackPrUrl,
+		&i.RollbackAt,
+		&i.RollbackClaimedAt,
+		&i.HeadCommit,
+		&i.MergeApprovedBy,
+		&i.MergeApprovedAt,
 	)
 	return i, err
 }
@@ -1167,6 +1556,20 @@ type SetProjectAutofixImpactMinParams struct {
 
 func (q *Queries) SetProjectAutofixImpactMin(ctx context.Context, arg SetProjectAutofixImpactMinParams) error {
 	_, err := q.db.Exec(ctx, setProjectAutofixImpactMin, arg.ImpactMin, arg.ID)
+	return err
+}
+
+const setProjectAutofixRiskyPaths = `-- name: SetProjectAutofixRiskyPaths :exec
+update projects set autofix_risky_paths = $1 where id = $2
+`
+
+type SetProjectAutofixRiskyPathsParams struct {
+	Paths []string
+	ID    int64
+}
+
+func (q *Queries) SetProjectAutofixRiskyPaths(ctx context.Context, arg SetProjectAutofixRiskyPathsParams) error {
+	_, err := q.db.Exec(ctx, setProjectAutofixRiskyPaths, arg.Paths, arg.ID)
 	return err
 }
 

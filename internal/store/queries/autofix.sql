@@ -1,7 +1,10 @@
 -- Auto-fix (internal/autofix) ----------------------------------------------
 
 -- name: ProjectAutofix :one
-select autofix_enabled, autofix_rule, autofix_branch, autofix_autoupdate, autofix_impact_min from projects where id = $1;
+select autofix_enabled, autofix_rule, autofix_branch, autofix_autoupdate, autofix_impact_min, agent_daemon_at, autofix_risky_paths, agent_can_merge from projects where id = $1;
+
+-- name: SetProjectAutofixRiskyPaths :exec
+update projects set autofix_risky_paths = @paths where id = @id;
 
 -- name: SetProjectAutofixBranch :exec
 update projects set autofix_branch = @branch where id = @id;
@@ -19,6 +22,9 @@ update projects set autofix_impact_min = @impact_min where id = @id;
 -- isn't started again until the issue is explained again. A run still
 -- waiting for approval is returned (pending_run_id) so the rule approves it.
 -- @issue_id limits it to one issue (NULL: all).
+-- Rule 'agent' leaves the decisions to the supervisor agent, so it is here
+-- only while no daemon that can run the supervisor has polled since
+-- @supervisor_since: then the threshold decides instead.
 select i.id as issue_id, i.project_id, s.id as suggestion_id,
        coalesce((select r.id from autofix_runs r
                  where r.issue_id = i.id and r.state = 'pending_approval'
@@ -27,7 +33,9 @@ from issues i
 join projects p on p.id = i.project_id
 join lateral (select f.id, f.severity from fix_suggestions f where f.issue_id = i.id
               order by f.created_at desc, f.id desc limit 1) s on true
-where p.autofix_enabled and p.autofix_rule = 'auto'
+where p.autofix_enabled
+  and (p.autofix_rule = 'auto'
+       or (p.autofix_rule = 'agent' and (p.agent_daemon_at is null or p.agent_daemon_at <= @supervisor_since)))
   and (sqlc.narg(issue_id)::bigint is null or i.id = sqlc.narg(issue_id)::bigint)
   and i.kind <> 'perf'
   and i.status in ('explained', 'open')
@@ -37,14 +45,16 @@ where p.autofix_enabled and p.autofix_rule = 'auto'
   and not exists (
     select 1 from autofix_runs r where r.issue_id = i.id
       and (r.state in ('approved', 'claimed', 'pr_opened', 'awaiting_merge_approval', 'merge_approved')
+           or r.rollback_state in ('requested', 'claimed', 'pr_opened')
            or (r.suggestion_id = s.id and r.state <> 'pending_approval')))
 order by i.impact_score desc, i.id
 limit 50;
 
 -- name: CountAutoRunsSince :one
--- Runs the 'auto' rule started since @since: the hourly budget.
+-- Runs started without a person since @since, by the 'auto' rule or the
+-- agent: one hourly budget for both.
 select count(*)::bigint from autofix_runs
-where project_id = @project_id and approved_by = 'auto' and approved_at > @since;
+where project_id = @project_id and approved_by in ('auto', 'agent') and approved_at > @since;
 
 -- name: AutoApprovePending :one
 -- The 'auto' rule approves a run that was waiting for the founder.
@@ -77,8 +87,8 @@ select exists (
 
 -- name: InsertAutofixRun :one
 -- Nothing is inserted while another run for the issue is in progress.
-insert into autofix_runs (project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, hint)
-values (@project_id, @issue_id, @suggestion_id, @state, sqlc.narg(approved_by), sqlc.narg(approved_user_id), sqlc.narg(approved_at), @hint)
+insert into autofix_runs (project_id, issue_id, suggestion_id, state, approved_by, approved_user_id, approved_at, hint, plan)
+values (@project_id, @issue_id, @suggestion_id, @state, sqlc.narg(approved_by), sqlc.narg(approved_user_id), sqlc.narg(approved_at), @hint, @plan)
 on conflict do nothing
 returning *;
 
@@ -112,7 +122,7 @@ returning *;
 
 -- name: ApproveAutofixMerge :one
 update autofix_runs
-set state = 'merge_approved', approved_user_id = @user_id, updated_at = now()
+set state = 'merge_approved', approved_user_id = @user_id, merge_approved_by = 'user', merge_approved_at = now(), updated_at = now()
 where id = @id and project_id = @project_id and state = 'awaiting_merge_approval'
 returning *;
 
@@ -122,9 +132,13 @@ select count(*)::bigint as running
 from autofix_runs where project_id = @project_id and state = 'claimed';
 
 -- name: NextApprovedAutofixRun :one
-select * from autofix_runs
-where project_id = @project_id and state = 'approved'
-order by approved_at, id
+-- Skips issues whose earlier fix is being rolled back: a fix started now
+-- would branch from code that is about to be reverted. It waits.
+select r.* from autofix_runs r
+where r.project_id = @project_id and r.state = 'approved'
+  and (not @autonomy_stopped::boolean or r.approved_by = 'user')
+  and not exists (select 1 from autofix_runs x where x.issue_id = r.issue_id and x.rollback_state in ('requested', 'claimed', 'pr_opened'))
+order by r.approved_at, r.id
 limit 1
 for update skip locked;
 
@@ -140,6 +154,8 @@ update autofix_runs set state = 'pr_opened', auto_merge = true, updated_at = now
 where id = (
   select r.id from autofix_runs r
   where r.project_id = @project_id and r.state = 'merge_approved'
+    and (not @autonomy_stopped::boolean or r.merge_approved_by = 'user')
+    and (@pins::boolean or r.merge_approved_by <> 'agent')
   order by r.updated_at, r.id limit 1
   for update skip locked)
 returning *;
@@ -153,12 +169,13 @@ order by id;
 -- name: SetAutofixPR :one
 update autofix_runs
 set state = @state, branch = @branch, pr_url = @pr_url, auto_merge = @auto_merge,
-    summary = @summary, files = @files, lease_until = null, error = '', updated_at = now()
+    summary = @summary, files = @files, review_status = @review_status, review_notes = @review_notes, head_commit = @head_commit,
+    lease_until = null, error = '', updated_at = now()
 where id = @id and project_id = @project_id and state = 'claimed'
 returning *;
 
 -- name: SetAutofixMerged :one
-update autofix_runs set state = 'merged', lease_until = null, updated_at = now()
+update autofix_runs set state = 'merged', merged_at = @merged_at, merge_commit = @merge_commit, lease_until = null, updated_at = now()
 where id = @id and project_id = @project_id and state in ('pr_opened', 'awaiting_merge_approval', 'merge_approved')
 returning *;
 

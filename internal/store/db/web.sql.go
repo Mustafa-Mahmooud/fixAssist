@@ -152,7 +152,7 @@ func (q *Queries) FirstOrgForUser(ctx context.Context, userID int64) (FirstOrgFo
 }
 
 const getIssue = `-- name: GetIssue :one
-select id, project_id, fingerprint, kind, signature, title, route, status, first_seen_at, last_seen_at, event_count, user_count, first_release_id, last_release_id, fixed_at, fixed_release_id, regressed_at, regression_count, impact_score, explained_at, watch_since, verify_release_id, probably_fixed_at from issues where id = $1 and project_id = $2
+select id, project_id, fingerprint, kind, signature, title, route, status, first_seen_at, last_seen_at, event_count, user_count, first_release_id, last_release_id, fixed_at, fixed_release_id, regressed_at, regression_count, impact_score, explained_at, watch_since, verify_release_id, probably_fixed_at, agent_deferred_until from issues where id = $1 and project_id = $2
 `
 
 type GetIssueParams struct {
@@ -187,6 +187,7 @@ func (q *Queries) GetIssue(ctx context.Context, arg GetIssueParams) (Issue, erro
 		&i.WatchSince,
 		&i.VerifyReleaseID,
 		&i.ProbablyFixedAt,
+		&i.AgentDeferredUntil,
 	)
 	return i, err
 }

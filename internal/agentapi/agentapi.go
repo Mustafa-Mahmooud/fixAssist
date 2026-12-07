@@ -64,8 +64,30 @@ type Handler struct {
 	// Updates says whether the daemon downloads are signed, so polls can
 	// offer daemonver.Version as an update (web.Downloads.Signed); nil: never.
 	Updates func() bool
+	// Questions emails the founder that the agent asked something
+	// (alerts.Notifier); nil: the dashboard only.
+	Questions QuestionNotifier
+	// Rollbacks emails the founder when a revert opens, or when a rollback
+	// needs them (alerts.Notifier); nil: the dashboard only.
+	Rollbacks RollbackNotifier
 
 	pairs pairLimiter
+}
+
+// QuestionNotifier tells the founder the agent has a question. The email is
+// a fixed notice: the agent's words stay on the dashboard.
+type QuestionNotifier interface {
+	AgentQuestion(ctx context.Context, projectID int64) error
+}
+
+// RollbackNotifier tells the founder a revert opened, or that a rollback
+// couldn't happen on its own.
+type RollbackNotifier interface {
+	RollbackOpened(ctx context.Context, r db.AutofixRun) error
+	RollbackNeedsYou(ctx context.Context, r db.AutofixRun) error
+	// UnreviewedMerge: a merge the agent approved ended with commits the
+	// safety review didn't see.
+	UnreviewedMerge(ctx context.Context, r db.AutofixRun) error
 }
 
 func (h *Handler) now() time.Time {
@@ -90,6 +112,13 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /agent/v1/autofix/claim", h.restClaim)
 	mux.HandleFunc("GET /agent/v1/autofix/prs", h.restPRs)
 	mux.HandleFunc("POST /agent/v1/autofix/runs/{id}", h.restRunEvent)
+	mux.HandleFunc("GET /agent/v1/autofix/rollbacks", h.restRollbacks)
+	// The supervisor agent (supervisor.go): its own tools, behind a session
+	// key only the daemon gets, never the founder's agent token.
+	mux.HandleFunc("POST /agent/v1/supervisor/mcp", h.supervisorMCP)
+	mux.HandleFunc("GET /agent/v1/supervisor/mcp", methodNotAllowed)
+	mux.HandleFunc("DELETE /agent/v1/supervisor/mcp", methodNotAllowed)
+	mux.HandleFunc("POST /agent/v1/supervisor/sessions/{id}/end", h.restEndSession)
 }
 
 func methodNotAllowed(w http.ResponseWriter, _ *http.Request) {
@@ -97,12 +126,14 @@ func methodNotAllowed(w http.ResponseWriter, _ *http.Request) {
 	http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 }
 
-// caller is an authenticated agent token.
+// caller is an authenticated agent token, or a supervisor session
+// (SessionID set, TokenID 0).
 type caller struct {
 	TokenID   int64
 	ProjectID int64
 	Agent     string
 	Project   string
+	SessionID int64
 }
 
 var errUnauthorized = errors.New("missing or invalid agent token")

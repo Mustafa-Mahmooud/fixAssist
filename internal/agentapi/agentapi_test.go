@@ -28,14 +28,36 @@ import (
 )
 
 type fx struct {
-	t      *testing.T
-	pool   *pgxpool.Pool
-	srv    *httptest.Server
-	pid    int64
-	token  string
-	other  string // a token for another project
-	nextID int
-	signed bool // the server ships signed daemon builds (Handler.Updates)
+	t          *testing.T
+	pool       *pgxpool.Pool
+	srv        *httptest.Server
+	pid        int64
+	token      string
+	other      string // a token for another project
+	nextID     int
+	signed     bool    // the server ships signed daemon builds (Handler.Updates)
+	asked      []int64 // projects the founder was emailed about an agent question
+	undone     []int64 // runs the founder was told a revert opened for
+	byHand     []int64 // runs the founder was told to undo by hand
+	unreviewed []int64 // runs that merged with a head the review didn't see
+}
+
+// RollbackOpened records the "revert opened" email (Handler.Rollbacks).
+func (f *fx) RollbackOpened(_ context.Context, r db.AutofixRun) error {
+	f.undone = append(f.undone, r.ID)
+	return nil
+}
+
+// RollbackNeedsYou records the "undo it by hand" email (Handler.Rollbacks).
+func (f *fx) RollbackNeedsYou(_ context.Context, r db.AutofixRun) error {
+	f.byHand = append(f.byHand, r.ID)
+	return nil
+}
+
+// AgentQuestion records the question email (Handler.Questions).
+func (f *fx) AgentQuestion(_ context.Context, projectID int64) error {
+	f.asked = append(f.asked, projectID)
+	return nil
 }
 
 // backdate moves everything recorded for the issue back by d, as if d had
@@ -58,7 +80,11 @@ func setup(t *testing.T) *fx {
 		t.Skip("FIX_TEST_DATABASE_URL not set")
 	}
 	ctx := context.Background()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var logTo io.Writer = io.Discard
+	if os.Getenv("FIX_TEST_LOG") != "" {
+		logTo = os.Stderr // see the handler's errors behind a 500
+	}
+	log := slog.New(slog.NewTextHandler(logTo, nil))
 	pool, err := store.Open(ctx, url)
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +112,7 @@ func setup(t *testing.T) *fx {
 	f.token = f.mint(p.ID)
 	f.other = f.mint(p2.ID)
 	mux := http.NewServeMux()
-	(&agentapi.Handler{Pool: pool, Log: log, Updates: func() bool { return f.signed }}).Register(mux)
+	(&agentapi.Handler{Pool: pool, Log: log, Updates: func() bool { return f.signed }, Questions: f, Rollbacks: f}).Register(mux)
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
 	return f
@@ -374,4 +400,10 @@ func TestRESTAPI(t *testing.T) {
 	if code, _ := get(f.token, "/agent/v1/issues"); code != 401 {
 		t.Errorf("revoked token: %d, want 401", code)
 	}
+}
+
+// UnreviewedMerge records the "check a merge" email (Handler.Rollbacks).
+func (f *fx) UnreviewedMerge(_ context.Context, r db.AutofixRun) error {
+	f.unreviewed = append(f.unreviewed, r.ID)
+	return nil
 }

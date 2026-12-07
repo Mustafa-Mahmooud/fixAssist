@@ -42,9 +42,77 @@ func New(pool *pgxpool.Pool, log *slog.Logger) *Metrics {
 	}
 	reg.MustRegister(m.requests, m.duration, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	if pool != nil {
-		reg.MustRegister(&queueCollector{pool: pool, log: log})
+		reg.MustRegister(&queueCollector{pool: pool, log: log}, &agentCollector{pool: pool, log: log})
 	}
 	return m
+}
+
+// agentCollector is the autonomous auto-fix over the last 24 hours
+// (docs/autonomous-autofix-fdr.md, "Rollout, metrics, audit"), read from
+// the database on each scrape.
+type agentCollector struct {
+	pool *pgxpool.Pool
+	log  *slog.Logger
+}
+
+var (
+	descAgentSessions = prometheus.NewDesc("fix_agent_sessions_24h", "Supervisor agent sessions started in the last 24 h.", nil, nil)
+	descAgentCalls    = prometheus.NewDesc("fix_agent_tool_calls_24h", "Supervisor tool calls in the last 24 h, by tool and whether they were refused.", []string{"tool", "refused"}, nil)
+	descAgentMerges   = prometheus.NewDesc("fix_agent_merges_24h", "Merges approved in the last 24 h, by who approved them (user, agent).", []string{"by"}, nil)
+	descReviews       = prometheus.NewDesc("fix_safety_reviews_24h", "Pull requests opened in the last 24 h, by safety verdict ('' = not reviewed).", []string{"verdict"}, nil)
+	descRollbacks     = prometheus.NewDesc("fix_rollbacks_24h", "Rollbacks asked for in the last 24 h, by who asked and where they stand.", []string{"by", "state"}, nil)
+	descStopped       = prometheus.NewDesc("fix_autonomy_stopped", "1 while the operators' global stop is on.", nil, nil)
+)
+
+func (c *agentCollector) Describe(ch chan<- *prometheus.Desc) {
+	for _, d := range []*prometheus.Desc{descAgentSessions, descAgentCalls, descAgentMerges, descReviews, descRollbacks, descStopped} {
+		ch <- d
+	}
+}
+
+func (c *agentCollector) Collect(ch chan<- prometheus.Metric) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var n int64
+	var stopped bool
+	if err := c.pool.QueryRow(ctx, `select count(*) from agent_sessions where started_at > now() - interval '24 hours'`).Scan(&n); err == nil {
+		ch <- prometheus.MustNewConstMetric(descAgentSessions, prometheus.GaugeValue, float64(n))
+	} else {
+		c.log.Warn("agent metrics", "err", err)
+		return
+	}
+	if err := c.pool.QueryRow(ctx, `select autonomy_stopped from operator_settings`).Scan(&stopped); err == nil {
+		v := 0.0
+		if stopped {
+			v = 1
+		}
+		ch <- prometheus.MustNewConstMetric(descStopped, prometheus.GaugeValue, v)
+	}
+	// grouped emits one gauge per row: `labels` text columns, then a count.
+	grouped := func(desc *prometheus.Desc, labels int, sql string) {
+		rows, err := c.pool.Query(ctx, sql)
+		if err != nil {
+			c.log.Warn("agent metrics", "err", err)
+			return
+		}
+		defer rows.Close()
+		for rows.Next() {
+			vals := make([]string, labels)
+			dest := make([]any, 0, labels+1)
+			for i := range vals {
+				dest = append(dest, &vals[i])
+			}
+			var v int64
+			if rows.Scan(append(dest, &v)...) != nil {
+				continue
+			}
+			ch <- prometheus.MustNewConstMetric(desc, prometheus.GaugeValue, float64(v), vals...)
+		}
+	}
+	grouped(descAgentCalls, 2, `select tool, refused::text, count(*) from agent_actions where at > now() - interval '24 hours' group by tool, refused`)
+	grouped(descAgentMerges, 1, `select merge_approved_by, count(*) from autofix_runs where merge_approved_at > now() - interval '24 hours' group by merge_approved_by`)
+	grouped(descReviews, 1, `select review_status, count(*) from autofix_runs where pr_url <> '' and updated_at > now() - interval '24 hours' group by review_status`)
+	grouped(descRollbacks, 2, `select rollback_by, rollback_state, count(*) from autofix_runs where rollback_at > now() - interval '24 hours' group by rollback_by, rollback_state`)
 }
 
 type statusRecorder struct {
