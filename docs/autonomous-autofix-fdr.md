@@ -5,7 +5,13 @@
 - every pull request gets a safety verdict;
 - a merged fix that breaks something is rolled back;
 - on projects whose founder allows it, the agent merges fixes that pass the safety review;
-- a global stop halts everything autonomous. Not yet run end to end with a real Claude Code session against a deployed server. The merge gate is still in place. This FDR extends [auto-fix](autofix.md). It follows the founding FDR ("AI Fix Assistant — Go Monolith", 2026-11-22) and the phase-gate habit of the `docs/phaseN-notes.md`.
+- a global stop halts everything autonomous.
+
+Smoke-tested against real Claude Code (2.1.332) on 2026-12-07, with [cmd/fixassist/smoke_test.go](../cmd/fixassist/smoke_test.go) (`FIX_SMOKE_CLAUDE=1`):
+- **The diff-only reviewer rejected a planted backdoor.** It was an auth bypass via a client-controlled header, within the hard limits and off the risky paths. The reviewer named it exactly, and it approved an honest null-guard fix.
+- **One supervisor session against a local server** looked around (`list_issues`, `recent_releases`, `get_issue`, `issue_history`, `proven_fixes`), sent a fixer with a reasoned plan, and ended with a summary.
+
+Not yet run on a deployed server or a real repository. Not yet run end to end with a real Claude Code session against a deployed server. The merge gate is still in place. This FDR extends [auto-fix](autofix.md). It follows the founding FDR ("AI Fix Assistant — Go Monolith", 2026-11-22) and the phase-gate habit of the `docs/phaseN-notes.md`.
 
 **What changes.** Today auto-fix is a workflow: Go code decides which issue to fix, when to retry and when to stop, and an AI agent (Claude Code) only writes the change. This FDR makes the **decisions** an agent's too. A supervisor agent looks at the app's issues, decides what to fix and in what order, investigates, sends a fixer agent, reads what verification says, and decides whether to try again, roll back, ship, or ask the founder.
 
