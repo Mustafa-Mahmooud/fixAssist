@@ -134,7 +134,8 @@ func (w *AutofixSweepWorker) Work(ctx context.Context, _ *river.Job[jobargs.Auto
 	}
 	st, err := autofix.Sweep(ctx, w.Pool, m, time.Now())
 	if st != (autofix.SweepStats{}) {
-		w.Log.Info("auto-fix sweep", "leases_failed", st.LeasesFailed, "expired", st.Expired, "emailed", st.Emailed)
+		w.Log.Info("auto-fix sweep", "leases_failed", st.LeasesFailed, "expired", st.Expired, "emailed", st.Emailed, "auto_started", st.AutoStarted,
+			"rollback_signals", st.RollbackSignals, "rollbacks", st.Rollbacks, "rollbacks_stale", st.RollbacksStale)
 	}
 	return err
 }

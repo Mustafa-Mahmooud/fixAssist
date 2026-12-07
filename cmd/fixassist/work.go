@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 )
@@ -71,6 +72,7 @@ func (w *worker) loop(ctx context.Context) {
 func (w *worker) iteration(ctx context.Context, backoff time.Duration, lastPRCheck *time.Time) time.Duration {
 	if time.Since(*lastPRCheck) > prCheckEach {
 		w.checkPRs(ctx)
+		w.checkRollbacks(ctx)
 		*lastPRCheck = time.Now()
 	}
 	t, err := w.c.claim(ctx)
@@ -94,6 +96,10 @@ func (w *worker) iteration(ctx context.Context, backoff time.Duration, lastPRChe
 		w.fix(ctx, t)
 	case "merge":
 		w.merge(ctx, t)
+	case "supervise":
+		w.supervise(ctx, t)
+	case "rollback":
+		w.rollback(ctx, t)
 	default:
 		w.logf("unknown task %q: update fixassist", t.Kind)
 	}
@@ -174,16 +180,11 @@ func (w *worker) fix(ctx context.Context, t *Task) {
 		w.fail(t, "%v", err)
 		return
 	}
-	if _, err := git(ctx, wt, "add", "-A"); err != nil {
-		w.fail(t, "git add: %v", err)
-		return
-	}
-	out, err := git(ctx, wt, "diff", "--cached", "--name-only")
+	files, diff, err := stagedChanges(ctx, wt)
 	if err != nil {
-		w.fail(t, "git diff: %v", err)
+		w.fail(t, "%v", err)
 		return
 	}
-	files := lines(out)
 	if len(files) == 0 {
 		w.fail(t, "The agent didn't change anything. %s", summary)
 		return
@@ -192,32 +193,42 @@ func (w *worker) fix(ctx context.Context, t *Task) {
 		w.fail(t, "The agent changed files auto-fix never touches (%s), so nothing was pushed.", strings.Join(bad, ", "))
 		return
 	}
-	diff, err := git(ctx, wt, "diff", "--cached")
-	if err != nil {
-		w.fail(t, "git diff: %v", err)
-		return
-	}
 	if why := secretIn(diff, w.p.Token); why != "" {
 		w.fail(t, "The change contains %s, so nothing was pushed.", why)
 		return
 	}
+	// The hard limits come first: the founder's test command runs the
+	// agent's code on their computer, so a change that adds network calls,
+	// environment reads, command execution or build changes isn't run
+	// before a person has read it.
+	lim := diffLimits(files, diff)
 	if w.p.Test != "" {
-		if out, err := shell(ctx, wt, w.p.Test); err != nil {
+		if len(lim.danger) > 0 {
+			lim.skipped = "the change adds " + strings.Join(lim.danger, ", ") + ", so it isn't run on your computer before a person reads it"
+			w.logf("run %d: tests not run: %s", t.RunID, lim.skipped)
+		} else if out, err := shell(ctx, wt, w.p.Test); err != nil {
 			w.fail(t, "Tests failed (%s): %v\n%s", w.p.Test, err, tail(out, 1500))
 			return
+		} else {
+			lim.tested = true
 		}
 	}
+	// The safety verdict (review.go): what lets a merge happen without a
+	// person, later. It never blocks the pull request itself.
+	rev := w.review(ctx, t, files, diff, lim)
 	msg := fmt.Sprintf("Fix: %s\n\n%s\n\nFix Assistant auto-fix for issue #%d (run %d).", clip(t.Title, 64), summary, t.IssueID, t.RunID)
 	if _, err := git(ctx, wt, "commit", "-m", msg); err != nil {
 		w.fail(t, "git commit: %v (is git user.name/user.email set?)", err)
 		return
 	}
+	// The commit the safety review saw: every merge is pinned to it.
+	head := headCommit(ctx, wt)
 	if _, err := git(ctx, wt, "push", "--force-with-lease", "-u", remote, t.Branch); err != nil {
 		w.fail(t, "git push: %v", err)
 		return
 	}
-	body := fmt.Sprintf("Fix Assistant found this error in production and Claude Code wrote this fix.\n\n**What changed:** %s\n\n**Files:** %s\n\nIssue #%d, auto-fix run %d. Fix Assistant watches for the error after the merge and reopens the issue if it comes back.",
-		summary, "`"+strings.Join(files, "`, `")+"`", t.IssueID, t.RunID)
+	body := fmt.Sprintf("Fix Assistant found this error in production and Claude Code wrote this fix.\n\n**What changed:** %s\n\n**Files:** %s\n\n%s\nIssue #%d, auto-fix run %d. Fix Assistant watches for the error after the merge and reopens the issue if it comes back.",
+		summary, "`"+strings.Join(files, "`, `")+"`", reviewSummary(rev), t.IssueID, t.RunID)
 	prOut, err := run(ctx, wt, nil, "gh", "pr", "create", "--base", base, "--head", t.Branch, "--title", "Fix: "+clip(t.Title, 64), "--body", body)
 	if err != nil {
 		w.fail(t, "gh pr create: %v", err)
@@ -231,13 +242,13 @@ func (w *worker) fix(ctx context.Context, t *Task) {
 	required := requiredChecks(ctx, repo, base)
 	autoMerge := false
 	if t.AutoMergeAllowed && required {
-		if err := enableAutoMerge(ctx, repo, prURL); err != nil {
+		if err := enableAutoMerge(ctx, repo, prURL, head); err != nil {
 			w.logf("run %d: auto-merge not turned on: %v", t.RunID, err)
 		} else {
 			autoMerge = true
 		}
 	}
-	w.report(t, Event{Event: "pr_opened", Branch: t.Branch, PRURL: prURL, Summary: summary, Files: files, RequiredChecks: required, AutoMerge: autoMerge})
+	w.report(t, Event{Event: "pr_opened", Branch: t.Branch, PRURL: prURL, Summary: summary, Files: files, RequiredChecks: required, AutoMerge: autoMerge, Review: rev, HeadCommit: head})
 	if t.AutoMergeAllowed && required && !autoMerge {
 		w.report(t, Event{Event: "note", Message: "Auto-merge couldn't be turned on. Check that “Allow auto-merge” is on in the repository's settings, then merge the pull request on GitHub."})
 	}
@@ -328,8 +339,29 @@ func parseAgent(out []byte) (string, error) {
 	return clip(strings.TrimSpace(r.Result), 500), nil
 }
 
+// stagedChanges stages everything in the worktree and returns the changed
+// files and the diff. Rename detection is off: a moved file is listed by
+// both its old and its new path, so moving src/auth/session.ts elsewhere
+// can't hide that it was touched.
+func stagedChanges(ctx context.Context, wt string) ([]string, []byte, error) {
+	if _, err := git(ctx, wt, "add", "-A"); err != nil {
+		return nil, nil, fmt.Errorf("git add: %v", err)
+	}
+	out, err := git(ctx, wt, "diff", "--cached", "--no-renames", "--name-only")
+	if err != nil {
+		return nil, nil, fmt.Errorf("git diff: %v", err)
+	}
+	diff, err := git(ctx, wt, "diff", "--cached", "--no-renames")
+	if err != nil {
+		return nil, nil, fmt.Errorf("git diff: %v", err)
+	}
+	return lines(out), diff, nil
+}
+
 // forbidden lists changed files auto-fix must never push: CI and deploy
-// configuration and secrets.
+// configuration, secrets, git hooks, and the configuration and
+// instructions of coding agents (a change there would steer every later
+// run, or run code when the founder opens the project).
 func forbidden(files []string) []string {
 	var bad []string
 	for _, f := range files {
@@ -338,7 +370,15 @@ func forbidden(files []string) []string {
 		switch {
 		case strings.HasPrefix(l, ".github/"), strings.HasPrefix(l, ".circleci/"), strings.HasPrefix(l, ".gitlab/"),
 			name == ".gitlab-ci.yml", name == ".env" || strings.HasPrefix(name, ".env."),
-			name == "netlify.toml", name == "vercel.json", name == "fly.toml", name == "render.yaml":
+			name == "netlify.toml", name == "vercel.json", name == "fly.toml", name == "render.yaml",
+			// Git hooks, and the tools that install them.
+			strings.HasPrefix(l, ".husky/"), strings.HasPrefix(l, ".githooks/"), strings.HasPrefix(l, ".lefthook/"),
+			strings.HasPrefix(name, "lefthook") && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")),
+			name == ".pre-commit-config.yaml", name == ".gitattributes", name == ".gitmodules",
+			// Coding agents' and editors' configuration and instructions.
+			strings.HasPrefix(l, ".claude/"), name == ".mcp.json", name == "claude.md", name == "agents.md",
+			strings.HasPrefix(l, ".cursor/"), name == ".cursorrules", name == ".windsurfrules",
+			strings.HasPrefix(l, ".vscode/"), strings.HasPrefix(l, ".devcontainer/"):
 			bad = append(bad, f)
 		}
 	}
@@ -376,7 +416,7 @@ func (w *worker) merge(ctx context.Context, t *Task) {
 		w.report(t, Event{Event: "note", Message: "The default branch doesn't require status checks, so auto-merge stays off. Merge the pull request on GitHub."})
 		return
 	}
-	if err := enableAutoMerge(ctx, w.p.Repo, t.PRURL); err != nil {
+	if err := enableAutoMerge(ctx, w.p.Repo, t.PRURL, t.HeadCommit); err != nil {
 		w.report(t, Event{Event: "note", Message: "Auto-merge couldn't be turned on (" + clip(err.Error(), 300) + "). Merge the pull request on GitHub."})
 		return
 	}
@@ -390,13 +430,28 @@ func (w *worker) checkPRs(ctx context.Context) {
 		return
 	}
 	for _, pr := range prs {
-		out, err := run(ctx, w.p.Repo, nil, "gh", "pr", "view", pr.PRURL, "--json", "state,mergedAt")
+		if pr.DisableAuto {
+			// The global stop: a merge the agent approved must not happen.
+			t := &Task{RunID: pr.RunID, IssueID: pr.IssueID}
+			if _, err := run(ctx, w.p.Repo, nil, "gh", "pr", "merge", pr.PRURL, "--disable-auto"); err != nil {
+				w.logf("run %d: couldn't turn auto-merge off: %v", pr.RunID, err)
+				continue
+			}
+			w.logf("run %d: auto-merge off (Fix Assistant paused autonomy)", pr.RunID)
+			w.report(t, Event{Event: "auto_merge_disabled"})
+			continue
+		}
+		out, err := run(ctx, w.p.Repo, nil, "gh", "pr", "view", pr.PRURL, "--json", "state,mergedAt,mergeCommit,headRefOid")
 		if err != nil {
 			continue
 		}
 		var v struct {
-			State    string    `json:"state"`
-			MergedAt time.Time `json:"mergedAt"`
+			State       string    `json:"state"`
+			MergedAt    time.Time `json:"mergedAt"`
+			HeadRefOID  string    `json:"headRefOid"`
+			MergeCommit *struct {
+				OID string `json:"oid"`
+			} `json:"mergeCommit"`
 		}
 		if json.Unmarshal(out, &v) != nil {
 			continue
@@ -405,16 +460,45 @@ func (w *worker) checkPRs(ctx context.Context) {
 		switch v.State {
 		case "MERGED":
 			w.logf("run %d: merged; Fix Assistant now checks the fix in production", pr.RunID)
-			w.report(t, Event{Event: "merged", MergedAt: v.MergedAt})
+			e := Event{Event: "merged", MergedAt: v.MergedAt}
+			if v.MergeCommit != nil {
+				e.MergeCommit = v.MergeCommit.OID // what a rollback would revert
+			}
+			e.MergedHead = v.HeadRefOID // compared with the reviewed commit
+			w.report(t, e)
 		case "CLOSED":
 			w.fail(t, "The pull request was closed without merging.")
 		}
 	}
 }
 
-func enableAutoMerge(ctx context.Context, repo, prURL string) error {
-	_, err := run(ctx, repo, nil, "gh", "pr", "merge", prURL, "--auto", "--squash")
+// enableAutoMerge turns on auto-merge, pinned to head when it is a commit id:
+// if anything else was pushed to the branch since (after the safety review),
+// GitHub refuses to merge.
+func enableAutoMerge(ctx context.Context, repo, prURL, head string) error {
+	_, err := run(ctx, repo, nil, "gh", mergeArgs(prURL, head)...)
 	return err
+}
+
+// mergeArgs is the gh command line for auto-merge, pinned to head when it is
+// a full commit id.
+func mergeArgs(prURL, head string) []string {
+	args := []string{"pr", "merge", prURL, "--auto", "--squash"}
+	if reHead.MatchString(head) {
+		args = append(args, "--match-head-commit", head)
+	}
+	return args
+}
+
+var reHead = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
+// headCommit is the worktree's HEAD commit id, or "".
+func headCommit(ctx context.Context, dir string) string {
+	out, err := git(ctx, dir, "rev-parse", "HEAD")
+	if s := strings.TrimSpace(string(out)); err == nil && reHead.MatchString(s) {
+		return s
+	}
+	return ""
 }
 
 // requiredChecks says whether the base branch requires status checks,
@@ -484,8 +568,24 @@ func run(ctx context.Context, dir string, stdin *strings.Reader, name string, ar
 	return stdout.Bytes(), nil
 }
 
+// noHooks is the empty directory every git command the daemon runs uses as
+// its hooks directory. Hooks can live in files the agent may have written:
+// husky's .husky/, enabled by core.hooksPath in the clone's config, which
+// the daemon's worktrees share. The daemon never runs a hook.
+var noHooks = sync.OnceValue(func() string {
+	if d, err := os.MkdirTemp("", "fixassist-nohooks-"); err == nil {
+		return d
+	}
+	return os.DevNull // no hook file can exist under it
+})
+
+// gitArgs prefixes a git command line with the hooks override.
+func gitArgs(args ...string) []string {
+	return append([]string{"-c", "core.hooksPath=" + noHooks()}, args...)
+}
+
 func git(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	return run(ctx, dir, nil, "git", args...)
+	return run(ctx, dir, nil, "git", gitArgs(args...)...)
 }
 
 func shell(ctx context.Context, dir, command string) ([]byte, error) {

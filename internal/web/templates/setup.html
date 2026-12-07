@@ -249,13 +249,22 @@ fixassist install</pre>
     <p><label style="margin:0"><input type="checkbox" name="enabled" {{if .Enabled}}checked{{end}} {{if and (not .Enabled) (not .Daemons)}}disabled{{end}}> Auto-fix high-impact issues in this app</label></p>
     <p><label for="autofix-rule" style="margin:0">Approval</label>
       <select id="autofix-rule" name="rule" style="width:auto">
-        <option value="off" {{if ne .Rule "high"}}selected{{end}}>Ask me before each fix (merges on green checks)</option>
+        <option value="off" {{if and (ne .Rule "high") (ne .Rule "auto") (ne .Rule "agent")}}selected{{end}}>Ask me before each fix (merges on green checks)</option>
         <option value="high" {{if eq .Rule "high"}}selected{{end}}>Start every high-impact fix without asking (I approve each merge)</option>
+        <option value="auto" {{if eq .Rule "auto"}}selected{{end}}>Start fixes on their own once enough people are affected (I approve each merge)</option>
+        <option value="agent" {{if eq .Rule "agent"}}selected{{end}}>Let an AI agent decide what to fix, and when</option>
       </select>
     </p>
+    <p><label style="margin:0"><input type="checkbox" name="agent_merge" {{if .AgentCanMerge}}checked{{end}}> Let the agent merge fixes that pass the safety review</label>
+      <span class="muted small">With the agent option only. Without it, you approve each merge. With it, the agent may merge a fix only if it is small and on none of your risky paths; an independent reviewer that saw only the diff approved it; your tests passed; and your branch requires status checks. Auto-merge is turned on for the reviewed commit, and if a merge includes anything the review didn't see, we tell you. At most 3 an hour. If a fix breaks something, it's rolled back.</span></p>
+    <p><label for="autofix-impact" style="margin:0">Start on its own at</label>
+      <span class="row" style="gap:.5rem;align-items:center">
+        <input id="autofix-impact" type="number" name="impact_min" value="{{.ImpactMin}}" min="1" max="100000" step="1" style="width:6rem">
+        <span class="muted small">people affected in the last 24 hours (checkout, sign-up and log-in pages count 3×). Used by the last two options: the agent falls back to it while no computer can run the agent.</span>
+      </span></p>
     <p><label style="margin:0"><input type="checkbox" name="autoupdate" {{if .AutoUpdate}}checked{{end}}> Keep fixassist up to date automatically</label>
       <span class="muted small">It updates between fixes, only to builds signed by Fix Assistant, and goes back to the old version if the new one doesn't start.</span></p>
-    <p class="muted small">Without asking, the pull request still waits for you to approve the merge: the error details in the fix come from your app's visitors, so a person should read the change first. If your default branch doesn't require status checks, nothing merges on its own and you merge on GitHub. If the daemon is offline for 10 minutes, we email you the fix to paste instead.</p>
+    <p class="muted small">Without asking, the pull request still waits for you to approve the merge: the error details in the fix come from your app's visitors, so a person should read the change first. Starting on its own is limited to 3 fixes an hour, skips slowdowns (you approve those), and doesn't start again on an issue whose fix you cancelled or that failed, unless the error comes back later. If your default branch doesn't require status checks, nothing merges on its own and you merge on GitHub. If the daemon is offline for 10 minutes, we email you the fix to paste instead.</p>
     <button type="submit" class="secondary" data-busy="Saving…">Save</button>
   </form>
 
@@ -269,6 +278,69 @@ fixassist install</pre>
     {{with .OldDaemon}}<p class="small"><b>Your fixassist is v{{.}}</b>, which ignores this setting and keeps the branch it was set up with. Update it to v{{$.Data.BranchDaemon}} or later with the install command above (it replaces the running one), then this branch is used.</p>{{end}}
     <p class="muted small">Fixes start from the latest version of this branch on GitHub, and pull requests go into it. Leave it empty to use the branch fixassist was set up with. Code that's only on your computer (not pushed) can't be fixed.</p>
   </form>
+
+  <form method="post" action="/projects/{{$.Data.Project.ID}}/autofix/risky" id="autofix-risky">
+    <input type="hidden" name="csrf" value="{{$.Session.CSRF}}">
+    <p><label for="autofix-risky-paths" style="margin:0">Changes that always need you to merge</label>
+      <textarea id="autofix-risky-paths" name="paths" rows="4" spellcheck="false" autocapitalize="off">{{.RiskyPaths}}</textarea></p>
+    <p class="muted small">One pattern per line. Without a <code>/</code> it matches any folder or file name (<code>*auth*</code> matches <code>src/auth/login.ts</code>); with one it matches the whole path (<code>src/payments/**</code>). Every pull request gets a safety review. A change to one of these paths is never counted as safe to merge without you, whatever the review says.</p>
+    <button type="submit" class="secondary" data-busy="Saving…">Save</button>
+  </form>
+
+  {{with .Autonomy}}{{if .AutonomyStopped}}
+  <div class="notice" data-autonomy-stopped><p style="margin:0"><span class="dot bad"></span> <b>Fix Assistant has paused everything automatic, on every app:</b> {{.StoppedReason}}</p>
+    <p class="muted small" style="margin:0">No agent runs, and nothing it or the rules start, merge or roll back goes ahead until it resumes. A merge your agent already approved has its auto-merge turned off by your daemon within about 2 minutes; if your daemon is offline, close that pull request on GitHub. Reverts already open still merge: they only bring back code you had. What you approve yourself still goes through.</p></div>
+  {{end}}{{end}}
+
+  {{if or (eq .Rule "agent") .AgentActions .Questions}}
+  <h3 id="agent">Your agent</h3>
+  {{if eq .Rule "agent"}}
+    {{if .SupervisorOnline}}
+    <p class="muted small">The agent decides what to fix and when. It runs on your computer, with your Claude Code, when something changes in your app (at most every 10 minutes and 24 times a day). It can only use Fix Assistant's tools, never your files: fixes are still written by the fixer, and you approve each merge. Every decision is listed below with its reason.</p>
+    {{else}}
+    <p class="small"><b>No computer running fixassist v{{.SupervisorDaemon}} or later is online,</b> so the impact level above decides instead. Run the install command above on your computer to update it.</p>
+    {{end}}
+  {{end}}
+  {{if .Questions}}
+  <h4>Questions for you</h4>
+  {{range .Questions}}
+  <div style="margin:.75rem 0">
+    <p class="muted small" style="margin:0">{{ago .AskedAt.Time}}{{if .IssueID.Valid}} · <a href="/projects/{{$.Data.Project.ID}}/issues/{{.IssueID.Int64}}">{{code .IssueTitle}}</a>{{end}}</p>
+    <p style="margin:.25rem 0">{{.Question}}</p>
+    {{if .AnsweredAt.Valid}}
+    <p class="small" style="margin:0"><b>Your answer:</b> {{.Answer}}</p>
+    {{else}}
+    <form method="post" action="/projects/{{$.Data.Project.ID}}/agent/questions/{{.ID}}/answer">
+      <input type="hidden" name="csrf" value="{{$.Session.CSRF}}">
+      <textarea name="answer" maxlength="1000" rows="2" required aria-label="Your answer"></textarea>
+      <button type="submit" class="secondary" data-busy="Sending…">Answer</button>
+    </form>
+    {{end}}
+  </div>
+  {{end}}
+  {{end}}
+  {{if .AgentSessions}}
+  <h4>Its last looks</h4>
+  <ul class="small">
+  {{range .AgentSessions}}
+    <li>{{ago .StartedAt.Time}}: {{if .Outcome}}{{.Outcome}}{{else if .EndedAt.Valid}}<span class="muted">no summary</span>{{else}}<span class="muted">working…</span>{{end}}</li>
+  {{end}}
+  </ul>
+  {{end}}
+  {{if .AgentActions}}
+  <h4>What the agent did</h4>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>When</th><th>Action</th><th>Issue</th><th>Why</th><th>Result</th></tr></thead>
+      <tbody>
+      {{range .AgentActions}}
+        <tr><td>{{ago .At.Time}}</td><td><code>{{.Tool}}</code>{{if .Refused}} <span class="badge open">refused</span>{{end}}</td><td>{{if .IssueID.Valid}}<a href="/projects/{{$.Data.Project.ID}}/issues/{{.IssueID.Int64}}">#{{.IssueID.Int64}}</a>{{else}}<span class="muted">—</span>{{end}}</td><td>{{.Reason}}</td><td class="small">{{.Result}}</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </div>
+  {{end}}
+  {{end}}
 
   {{if .Runs}}
   <h3>Recent auto-fixes</h3>

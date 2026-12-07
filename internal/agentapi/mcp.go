@@ -114,12 +114,29 @@ var tools = []tool{
 	},
 }
 
+// mcpServer is one MCP tool set: the founder's coding agent's at /mcp, or
+// the supervisor agent's (supervisor.go), each with its own credentials.
+type mcpServer struct {
+	tools        []tool
+	instructions func(c caller) string
+	call         func(r *http.Request, c caller, name string, raw json.RawMessage) (string, error)
+}
+
+func (h *Handler) agentMCP() mcpServer {
+	return mcpServer{tools: tools, instructions: func(c caller) string { return instructions(c.Project) }, call: h.call}
+}
+
 func (h *Handler) mcp(w http.ResponseWriter, r *http.Request) {
 	c, err := h.auth(r)
 	if err != nil {
 		h.unauthorized(w, err)
 		return
 	}
+	h.serveMCP(w, r, c, h.agentMCP())
+}
+
+// serveMCP answers one MCP HTTP request from an authenticated caller.
+func (h *Handler) serveMCP(w http.ResponseWriter, r *http.Request, c caller, s mcpServer) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	if err != nil {
 		writeJSON(w, http.StatusRequestEntityTooLarge, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{errInvalidRequest, "body too large"}})
@@ -135,7 +152,7 @@ func (h *Handler) mcp(w http.ResponseWriter, r *http.Request) {
 		}
 		var out []rpcResponse
 		for _, req := range batch {
-			if resp, ok := h.handle(r, c, req); ok {
+			if resp, ok := h.handle(r, c, s, req); ok {
 				out = append(out, resp)
 			}
 		}
@@ -151,7 +168,7 @@ func (h *Handler) mcp(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, rpcResponse{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{errParse, "invalid JSON"}})
 		return
 	}
-	resp, ok := h.handle(r, c, req)
+	resp, ok := h.handle(r, c, s, req)
 	if !ok {
 		w.WriteHeader(http.StatusAccepted) // a notification or a response from the client
 		return
@@ -160,7 +177,7 @@ func (h *Handler) mcp(w http.ResponseWriter, r *http.Request) {
 }
 
 // handle answers one message; ok is false for messages that get no answer.
-func (h *Handler) handle(r *http.Request, c caller, req rpcRequest) (rpcResponse, bool) {
+func (h *Handler) handle(r *http.Request, c caller, s mcpServer, req rpcRequest) (rpcResponse, bool) {
 	if len(req.ID) == 0 || string(req.ID) == "null" || req.Method == "" {
 		return rpcResponse{}, false
 	}
@@ -186,12 +203,12 @@ func (h *Handler) handle(r *http.Request, c caller, req rpcRequest) (rpcResponse
 			"protocolVersion": version,
 			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
 			"serverInfo":      map[string]any{"name": "fix-assistant", "title": "Fix Assistant", "version": "1.0.0"},
-			"instructions":    instructions(c.Project),
+			"instructions":    s.instructions(c),
 		}
 	case "ping":
 		resp.Result = map[string]any{}
 	case "tools/list":
-		resp.Result = map[string]any{"tools": tools}
+		resp.Result = map[string]any{"tools": s.tools}
 	case "tools/call":
 		var p struct {
 			Name      string          `json:"name"`
@@ -200,7 +217,7 @@ func (h *Handler) handle(r *http.Request, c caller, req rpcRequest) (rpcResponse
 		if err := json.Unmarshal(req.Params, &p); err != nil {
 			return fail(errInvalidParams, "params must be {name, arguments}")
 		}
-		text, err := h.call(r, c, p.Name, p.Arguments)
+		text, err := s.call(r, c, p.Name, p.Arguments)
 		var unknown unknownTool
 		switch {
 		case errors.As(err, &unknown):

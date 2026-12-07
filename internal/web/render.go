@@ -170,7 +170,8 @@ var funcs = template.FuncMap{
 		}
 		return s
 	},
-	"autofixState": autofixStateName,
+	"autofixState":  autofixStateName,
+	"rollbackState": rollbackStateName,
 	// daysSince: whole days from t to now (0 for a zero time).
 	"daysSince": func(t time.Time) int {
 		if t.IsZero() {

@@ -175,6 +175,9 @@
     <p class="status-line"><span class="dot {{if eq .State "pr_opened" "merge_approved"}}ok{{else}}warn{{end}}"></span><b>{{autofixState .State}}</b>{{if eq .State "pr_opened"}}{{if .AutoMerge}}: it merges once your checks pass.{{else}}: review and merge it on GitHub.{{end}}{{end}}</p>
     {{if .PrUrl}}<p><a class="button secondary" href="{{.PrUrl}}" rel="noopener">Review the pull request</a></p>{{end}}
     {{if .Summary}}<p class="muted small">What the agent changed: {{code .Summary}}</p>{{end}}
+    {{if eq .MergeApprovedBy "agent"}}<p class="small" data-agent-merge><b>Your agent approved this merge</b> after the safety review passed. It merges once your checks pass. Auto-merge was turned on for the reviewed commit, and if it merges with anything the review didn't see, we tell you. To stop it, close the pull request on GitHub.</p>{{end}}
+    {{if eq .ReviewStatus "passed"}}<p class="small status-line"><span class="dot ok"></span>Safety review passed: a small change within the limits, approved by an independent reviewer that saw only the diff, tested, and guarded by your checks.</p>
+    {{else if eq .ReviewStatus "needs_person"}}<div class="small" data-review><p style="margin:0"><b>Read this one yourself.</b> The safety review leaves it to you:</p><ul style="margin:.25rem 0">{{range .ReviewNotes}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
     {{if .Error}}<p class="muted small">{{.Error}}</p>{{end}}
     {{if and (eq .State "approved") (not $af.Online)}}<p class="muted small">The daemon on your computer is offline. Turn your computer on, or run <code>fixassist install</code> so it keeps running; otherwise we'll email you the fix to paste in a few minutes.</p>
     {{else if eq .State "approved"}}{{with $af.Held}}<p class="muted small">Your daemon is connected, but {{if eq . "off"}}auto-fix is turned off for this app, so approved fixes wait. <a href="/projects/{{$p.ID}}/setup#autofix">Turn it back on in Setup</a>.{{else if eq . "busy"}}it's working on another fix first: it does one at a time, and starts this one when that finishes.{{end}}</p>{{end}}{{end}}
@@ -217,6 +220,11 @@
       {{else}}
       {{if eq .State "merged"}}<div class="mascot-inline">{{template "mascot" "cheer"}}<p class="muted small" style="margin:0"><b>Fixed and merged.</b> Last auto-fix: {{autofixState .State}}{{if .PrUrl}} (<a href="{{.PrUrl}}" rel="noopener">pull request</a>){{end}}.</p></div>{{else if eq .State "failed"}}<div class="mascot-inline">{{template "mascot" "oops"}}<p class="muted small" style="margin:0"><b>That didn't work this time.</b> Last auto-fix: {{autofixState .State}}{{if .PrUrl}} (<a href="{{.PrUrl}}" rel="noopener">pull request</a>){{end}}{{if .Error}}. {{.Error}}{{end}}</p></div>{{else}}
       <p class="muted small">Last auto-fix: {{autofixState .State}}{{if .PrUrl}} (<a href="{{.PrUrl}}" rel="noopener">pull request</a>){{end}}{{if .Error}}. {{.Error}}{{end}}</p>
+      {{end}}
+      {{if .RollbackState}}
+      <p class="small" data-rollback><span class="dot warn"></span><b>{{rollbackState .RollbackState}}</b>{{if eq .RollbackState "pr_opened"}}{{if .RollbackAutoMerge}}: it merges once your checks pass{{else}}: your branch doesn't require checks, so merge it on GitHub to undo the fix{{end}}{{end}}{{if .RollbackReason}}. {{.RollbackReason}}{{end}}{{if .RollbackPrUrl}} (<a href="{{.RollbackPrUrl}}" rel="noopener">revert pull request</a>){{end}}</p>
+      {{else if .RollbackSignal}}
+      <p class="small" data-rollback><span class="dot warn"></span><b>This fix may have broken something.</b> {{.RollbackSignalNote}} {{if eq $af.Rule "agent"}}Your agent decides whether to roll it back; if it doesn't within 30 minutes, Fix Assistant does.{{else}}Fix Assistant is rolling it back.{{end}}</p>
       {{end}}
       {{end}}
     {{end}}

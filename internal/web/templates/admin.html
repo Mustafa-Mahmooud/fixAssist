@@ -1,6 +1,29 @@
 {{define "content"}}
 <h1>Admin</h1>
 {{template "admin_nav" .}}
+<section class="card" id="autonomy">
+  {{with .Data.Autonomy}}
+  {{if .AutonomyStopped}}
+  <h2 style="margin-top:0"><span class="dot bad"></span> Autonomy is stopped</h2>
+  <p>Since {{ago .StoppedAt.Time}}, by {{.StoppedBy}}: {{.StoppedReason}}</p>
+  <p class="muted small">No agent sessions, and no fixes, merges or rollbacks that no person approved, on any project. Merges agents already approved have their GitHub auto-merge turned off by the founder's daemon within about 2 minutes (founders whose daemon is offline are told to close the pull request). Reverts already open still merge. What founders approve themselves still goes through.</p>
+  <form method="post" action="/admin/autonomy" data-confirm="Resume autonomy on every project?" data-confirm-text="Agents start sessions again, and waiting automatic fixes, merges and rollbacks go ahead." data-confirm-ok="Resume">
+    <input type="hidden" name="csrf" value="{{$.Session.CSRF}}"><input type="hidden" name="stop" value="off">
+    <button type="submit">Resume autonomy</button>
+  </form>
+  {{else}}
+  <h2 style="margin-top:0"><span class="dot ok"></span> Autonomy is on</h2>
+  <p class="muted small">The global stop: one switch that halts everything autonomous on every project at once (agent sessions, and fixes, merges and rollbacks no person approved). Founders see the reason.</p>
+  <form method="post" action="/admin/autonomy" data-confirm="Stop everything autonomous on every project?" data-confirm-ok="Stop autonomy">
+    <input type="hidden" name="csrf" value="{{$.Session.CSRF}}"><input type="hidden" name="stop" value="on">
+    <p><label for="autonomy-reason" style="margin:0">Why</label>
+      <input id="autonomy-reason" type="text" name="reason" maxlength="300" required placeholder="For example: investigating a bad automatic merge"></p>
+    <button type="submit" class="danger">Stop autonomy</button>
+  </form>
+  {{end}}
+  {{end}}
+</section>
+
 <p class="muted">Staff only. <a href="/admin/github">GitHub App</a>. Raw issue data: <code>/admin/issues/&lt;id&gt;</code>. Prometheus metrics: <code>/metrics</code> (localhost or bearer token).</p>
 
 <h2>Fix prompts: did they work?</h2>

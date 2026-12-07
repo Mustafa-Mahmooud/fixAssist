@@ -286,7 +286,7 @@ func serve(ctx context.Context, log *slog.Logger, args []string) error {
 		}).Register(mux)
 		downloads.Register(mux)
 		// The agent loop: MCP at /mcp, JSON at /agent/v1 (agent tokens).
-		(&agentapi.Handler{Pool: pool, Code: code, Model: model, Log: log, ClientIP: enrich.ClientIP, Updates: downloads.Signed}).Register(mux)
+		(&agentapi.Handler{Pool: pool, Code: code, Model: model, Log: log, ClientIP: enrich.ClientIP, Updates: downloads.Signed, Questions: notifier, Rollbacks: notifier}).Register(mux)
 		log.Info("dashboard", "url", base)
 	}
 	if enabled["worker"] {

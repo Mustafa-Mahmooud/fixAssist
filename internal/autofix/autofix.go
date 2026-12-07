@@ -6,14 +6,21 @@
 // worktree, opens a pull request and, when allowed, turns on auto-merge.
 // After the merge the fix enters the usual verification loop (verify).
 //
-// Rule-approved runs never merge on their own: the evidence in a fix prompt
-// comes from the app's visitors, so a person approves the diff first.
+// The rule "auto" (docs/autonomous-autofix-fdr.md) goes further: it starts
+// a fix on its own when an issue's impact reaches the project's threshold,
+// and Sweep keeps checking as impact grows.
+//
+// Runs a rule approved ("high" or "auto") never merge on their own: the
+// evidence in a fix prompt comes from the app's visitors, so a person
+// approves the diff first. Lifting that for "auto" waits for the
+// prompt-injection defenses the FDR describes.
 package autofix
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -37,6 +44,33 @@ const (
 const (
 	RuleOff  = "off"
 	RuleHigh = "high" // approve every high-severity issue (pull request only)
+	RuleAuto = "auto" // start a fix on its own once impact reaches the threshold (pull request only, for now)
+	// RuleAgent hands the decisions to the supervisor agent (agent.go),
+	// which acts only through tools that enforce the limits. Without a
+	// daemon that can run it, the RuleAuto threshold decides instead.
+	RuleAgent = "agent"
+)
+
+// Who approved a run (autofix_runs.approved_by).
+const (
+	ByUser  = "user"
+	ByRule  = "rule"  // RuleHigh
+	ByAuto  = "auto"  // RuleAuto
+	ByAgent = "agent" // the supervisor agent's start_fix
+)
+
+// The "auto" rule's limits.
+const (
+	// AutoSeenWithin: an issue starts on its own only if it was seen this
+	// recently. The impact score counts the last 24 h, but it is only
+	// recomputed when an event arrives, so a quiet issue keeps its old score.
+	AutoSeenWithin = 24 * time.Hour
+	// AutoMaxPerHour bounds the runs the rule starts per project per hour,
+	// so a storm of errors can't become a storm of fixes.
+	AutoMaxPerHour = 3
+	// ImpactMinLow and ImpactMinHigh bound the project's threshold (the
+	// default, 5, is in migration 00024).
+	ImpactMinLow, ImpactMinHigh = 1, 100000
 )
 
 // Run states (see migration 00015).
@@ -94,14 +128,17 @@ func fixable(ctx context.Context, q *db.Queries, issueID int64) (db.GetIssueForA
 	return is, failedAttempts(list) < verify.MaxAttempts, nil
 }
 
-// Consider is called after an issue is explained. With auto-fix on and a
-// high-severity suggestion it creates a run: approved when the project's
-// rule says so, otherwise waiting for the founder. created is false when
-// nothing was created (off, not high, or a run is already in progress).
+// Consider is called after an issue is explained. With auto-fix on it may
+// create a run:
+//   - rule "auto": started on its own when the issue qualifies (autoStart);
+//   - otherwise, for a high-severity suggestion: approved when the rule is
+//     "high", else waiting for the founder. Rule "auto" falls back to asking
+//     too, so turning it on never asks about fewer issues than before, and
+//     Sweep approves the waiting run if the issue qualifies later.
+//
+// created is false when nothing was created (off, not high, or a run is
+// already in progress).
 func Consider(ctx context.Context, pool *pgxpool.Pool, issueID int64, s db.FixSuggestion, now time.Time) (db.AutofixRun, bool, error) {
-	if s.Severity != "high" {
-		return db.AutofixRun{}, false, nil
-	}
 	q := db.New(pool)
 	is, ok, err := fixable(ctx, q, issueID)
 	if err != nil || !ok {
@@ -111,15 +148,111 @@ func Consider(ctx context.Context, pool *pgxpool.Pool, issueID int64, s db.FixSu
 	if err != nil || !set.AutofixEnabled {
 		return db.AutofixRun{}, false, err
 	}
+	// An earlier fix being rolled back: nothing starts until it's undone.
+	if busy, err := rollbackInFlight(ctx, q, is.ID); err != nil || busy {
+		return db.AutofixRun{}, false, err
+	}
+	if set.AutofixRule == RuleAgent {
+		// An explained issue is news for the agent, and while a supervisor
+		// can run, deciding (and asking the founder) is the agent's job.
+		if err := MarkNews(ctx, q, is.ProjectID, now); err != nil {
+			return db.AutofixRun{}, false, err
+		}
+		if SupervisorOnline(set, now) {
+			return db.AutofixRun{}, false, nil
+		}
+	}
+	if set.AutofixRule == RuleAuto || set.AutofixRule == RuleAgent {
+		runs, err := autoStart(ctx, pool, pgtype.Int8{Int64: issueID, Valid: true}, now)
+		if err != nil {
+			return db.AutofixRun{}, false, err
+		}
+		if len(runs) > 0 {
+			return runs[0], true, nil
+		}
+	}
+	if s.Severity != "high" {
+		return db.AutofixRun{}, false, nil
+	}
 	p := db.InsertAutofixRunParams{ProjectID: is.ProjectID, IssueID: is.ID, SuggestionID: pgtype.Int8{Int64: s.ID, Valid: true}, State: PendingApproval}
 	// Slowdowns always wait for the founder: the agent can't measure speed
 	// itself, so a person decides (founders can still start one any time).
 	if set.AutofixRule == RuleHigh && is.Kind != "perf" {
 		p.State = Approved
-		p.ApprovedBy = pgtype.Text{String: "rule", Valid: true}
+		p.ApprovedBy = pgtype.Text{String: ByRule, Valid: true}
 		p.ApprovedAt = ts(now)
 	}
 	return insert(ctx, q, p)
+}
+
+// autoLock namespaces the per-project advisory lock for the hourly budget.
+const autoLock int32 = 726_2024
+
+// autoStart starts runs for the issues the "auto" rule qualifies
+// (AutofixAutoCandidates says which: all of them, or only issueID). Each is
+// a new approved run, or the approval of one that was waiting for the
+// founder. At most AutoMaxPerHour per project per hour, and never once an
+// issue's fixes failed verify.MaxAttempts times. The pull request still
+// waits for a person to approve the merge (OpenedPR).
+func autoStart(ctx context.Context, pool *pgxpool.Pool, issueID pgtype.Int8, now time.Time) ([]db.AutofixRun, error) {
+	if stopped, err := Stopped(ctx, db.New(pool)); err != nil || stopped {
+		return nil, err
+	}
+	list, err := db.New(pool).AutofixAutoCandidates(ctx, db.AutofixAutoCandidatesParams{IssueID: issueID, Since: ts(now.Add(-AutoSeenWithin)),
+		SupervisorSince: ts(now.Add(-OfflineAfter))})
+	if err != nil {
+		return nil, err
+	}
+	var out []db.AutofixRun
+	for _, c := range list {
+		var run db.AutofixRun
+		started := false
+		err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			q := db.New(tx)
+			// One budget check at a time per project, so two callers (the
+			// analysis worker and the sweep) can't both take the last slot.
+			if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock($1, $2)", autoLock, int32(c.ProjectID)); err != nil {
+				return err
+			}
+			if left, err := budgetLeft(ctx, q, c.ProjectID, now); err != nil || !left {
+				return err
+			}
+			if _, ok, err := fixable(ctx, q, c.IssueID); err != nil || !ok {
+				return err
+			}
+			if c.PendingRunID != 0 {
+				run, err = q.AutoApprovePending(ctx, db.AutoApprovePendingParams{ID: c.PendingRunID, ApprovedAt: ts(now)})
+				if errors.Is(err, pgx.ErrNoRows) {
+					return nil // the founder answered meanwhile
+				}
+				started = err == nil
+				return err
+			}
+			run, started, err = insert(ctx, q, db.InsertAutofixRunParams{ProjectID: c.ProjectID, IssueID: c.IssueID,
+				SuggestionID: pgtype.Int8{Int64: c.SuggestionID, Valid: true}, State: Approved,
+				ApprovedBy: pgtype.Text{String: ByAuto, Valid: true}, ApprovedAt: ts(now)})
+			return err
+		})
+		if err != nil {
+			return out, err
+		}
+		if started {
+			out = append(out, run)
+		}
+	}
+	return out, nil
+}
+
+// ErrBadImpactMin is an impact threshold auto-fix won't use.
+var ErrBadImpactMin = fmt.Errorf("the impact level must be a whole number from %d to %d", ImpactMinLow, ImpactMinHigh)
+
+// SetImpactMin sets the impact score at which the "auto" rule starts a fix.
+func SetImpactMin(ctx context.Context, pool *pgxpool.Pool, projectID int64, value string) error {
+	n, err := strconv.Atoi(strings.TrimSpace(value))
+	if err != nil || n < ImpactMinLow || n > ImpactMinHigh {
+		return ErrBadImpactMin
+	}
+	return db.New(pool).SetProjectAutofixImpactMin(ctx, db.SetProjectAutofixImpactMinParams{ID: projectID, ImpactMin: int32(n)})
 }
 
 // MaxHint bounds the founder's note on a run.
@@ -138,6 +271,11 @@ func Start(ctx context.Context, pool *pgxpool.Pool, projectID, issueID, userID i
 	if !ok || is.ProjectID != projectID {
 		return db.AutofixRun{}, ErrNotAllowed
 	}
+	if busy, err := rollbackInFlight(ctx, q, issueID); err != nil {
+		return db.AutofixRun{}, err
+	} else if busy {
+		return db.AutofixRun{}, ErrNotAllowed // the earlier fix is being rolled back
+	}
 	if r, err := q.LatestAutofixRun(ctx, issueID); err == nil && r.State == PendingApproval {
 		return q.ApproveAutofixRun(ctx, db.ApproveAutofixRunParams{ID: r.ID, ProjectID: projectID, UserID: user(userID), Hint: hint})
 	}
@@ -150,7 +288,7 @@ func Start(ctx context.Context, pool *pgxpool.Pool, projectID, issueID, userID i
 	}
 	r, created, err := insert(ctx, q, db.InsertAutofixRunParams{ProjectID: projectID, IssueID: issueID,
 		SuggestionID: pgtype.Int8{Int64: s.ID, Valid: true}, State: Approved,
-		ApprovedBy: pgtype.Text{String: "user", Valid: true}, ApprovedUserID: user(userID), ApprovedAt: ts(now), Hint: hint})
+		ApprovedBy: pgtype.Text{String: ByUser, Valid: true}, ApprovedUserID: user(userID), ApprovedAt: ts(now), Hint: hint})
 	if err == nil && !created {
 		return r, ErrNotAllowed // one is already in progress
 	}
@@ -276,8 +414,9 @@ func ApproveMerge(ctx context.Context, pool *pgxpool.Pool, projectID, runID, use
 
 // Task kinds a daemon is handed.
 const (
-	TaskFix   = "fix"   // write the fix and open a pull request
-	TaskMerge = "merge" // turn on auto-merge for an approved pull request
+	TaskFix       = "fix"       // write the fix and open a pull request
+	TaskMerge     = "merge"     // turn on auto-merge for an approved pull request
+	TaskSupervise = "supervise" // run the supervisor agent for one session (agent.go)
 )
 
 // claimLock namespaces the per-project advisory lock for claims.
@@ -287,12 +426,24 @@ const claimLock int32 = 726_2015
 // the oldest approved run, one at a time. ok is
 // false when there is nothing to do.
 func Claim(ctx context.Context, pool *pgxpool.Pool, projectID, tokenID int64, now time.Time) (kind string, run db.AutofixRun, ok bool, err error) {
+	return ClaimFor(ctx, pool, projectID, tokenID, false, now)
+}
+
+// ClaimFor is Claim for a daemon that may pin merges to the reviewed
+// commit (pins, 0.8.0 and later): only such a daemon gets the merges the
+// agent approved.
+func ClaimFor(ctx context.Context, pool *pgxpool.Pool, projectID, tokenID int64, pins bool, now time.Time) (kind string, run db.AutofixRun, ok bool, err error) {
 	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		q := db.New(tx)
 		if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock($1, $2)", claimLock, int32(projectID)); err != nil {
 			return err
 		}
-		r, err := q.NextMergeApprovedRun(ctx, projectID)
+		// The global stop holds whatever no person approved (merge.go).
+		stopped, err := Stopped(ctx, q)
+		if err != nil {
+			return err
+		}
+		r, err := q.NextMergeApprovedRun(ctx, db.NextMergeApprovedRunParams{ProjectID: projectID, AutonomyStopped: stopped, Pins: pins})
 		if err == nil {
 			kind, run, ok = TaskMerge, r, true
 			return nil
@@ -312,7 +463,7 @@ func Claim(ctx context.Context, pool *pgxpool.Pool, projectID, tokenID int64, no
 			return nil
 		}
 		for {
-			next, err := q.NextApprovedAutofixRun(ctx, projectID)
+			next, err := q.NextApprovedAutofixRun(ctx, db.NextApprovedAutofixRunParams{ProjectID: projectID, AutonomyStopped: stopped})
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
@@ -345,13 +496,15 @@ type PR struct {
 	URL            string
 	Summary        string
 	Files          []string
-	RequiredChecks bool // the default branch requires status checks
-	AutoMerge      bool // the daemon turned auto-merge on
+	RequiredChecks bool    // the default branch requires status checks
+	AutoMerge      bool    // the daemon turned auto-merge on
+	Review         *Review // the daemon's safety review (nil before 0.6.0)
+	HeadCommit     string  // the commit the review saw (0.8.0 and later); a merge is pinned to it
 }
 
-// OpenedPR records the pull request. A rule-approved run then waits for a
-// person to approve the merge; without required checks nothing merges on
-// its own and the founder merges on GitHub.
+// OpenedPR records the pull request. A run a rule approved ("high" or
+// "auto") then waits for a person to approve the merge; without required
+// checks nothing merges on its own and the founder merges on GitHub.
 func OpenedPR(ctx context.Context, pool *pgxpool.Pool, projectID, runID int64, pr PR) (db.AutofixRun, error) {
 	q := db.New(pool)
 	cur, err := q.GetAutofixRun(ctx, db.GetAutofixRunParams{ID: runID, ProjectID: projectID})
@@ -362,12 +515,25 @@ func OpenedPR(ctx context.Context, pool *pgxpool.Pool, projectID, runID int64, p
 		return cur, err
 	}
 	state := PROpened
-	autoMerge := pr.AutoMerge && cur.ApprovedBy.String == "user" && pr.RequiredChecks
-	if cur.ApprovedBy.String == "rule" && pr.RequiredChecks {
+	// Only a person's approval lets the daemon's auto-merge stand.
+	autoMerge := pr.AutoMerge && cur.ApprovedBy.String == ByUser && pr.RequiredChecks
+	if (cur.ApprovedBy.String == ByRule || cur.ApprovedBy.String == ByAuto || cur.ApprovedBy.String == ByAgent) && pr.RequiredChecks {
 		state = AwaitingMergeApproval
 	}
+	set, err := q.ProjectAutofix(ctx, projectID)
+	if err != nil {
+		return cur, err
+	}
+	// Risky paths are checked on every file the daemon reported, before
+	// clipFiles drops very long paths for storage.
+	files := clipFiles(pr.Files)
+	status, notes := Verdict(pr.Review, pr.Files, set.AutofixRiskyPaths, pr.RequiredChecks)
+	head := strings.ToLower(strings.TrimSpace(pr.HeadCommit))
+	if !ValidHeadCommit(head) {
+		head = ""
+	}
 	r, err := q.SetAutofixPR(ctx, db.SetAutofixPRParams{ID: runID, ProjectID: projectID, State: state, Branch: pr.Branch, PrUrl: pr.URL,
-		AutoMerge: autoMerge, Summary: clip(pr.Summary, 2000), Files: clipFiles(pr.Files)})
+		AutoMerge: autoMerge, Summary: clip(pr.Summary, 2000), Files: files, ReviewStatus: status, ReviewNotes: notes, HeadCommit: head})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotAllowed
 	}
@@ -385,8 +551,29 @@ func OpenedPR(ctx context.Context, pool *pgxpool.Pool, projectID, runID int64, p
 // that deploys on merge may publish the fixed version first, and
 // verification watches for versions first seen after the report. mergedAt
 // is clamped to the run's lifetime; zero means now.
-func MarkMerged(ctx context.Context, pool *pgxpool.Pool, projectID, runID, tokenID int64, mergedAt, now time.Time) (db.AutofixRun, error) {
-	r, err := db.New(pool).SetAutofixMerged(ctx, db.SetAutofixMergedParams{ID: runID, ProjectID: projectID})
+//
+// commit is the merge commit (daemons from 0.7.0): what a rollback
+// reverts. Anything that isn't a commit id is dropped.
+func MarkMerged(ctx context.Context, pool *pgxpool.Pool, projectID, runID, tokenID int64, mergedAt time.Time, commit string, now time.Time) (db.AutofixRun, error) {
+	q := db.New(pool)
+	cur, err := q.GetAutofixRun(ctx, db.GetAutofixRunParams{ID: runID, ProjectID: projectID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return cur, ErrNotAllowed
+	}
+	if err != nil {
+		return cur, err
+	}
+	at := mergedAt
+	if at.IsZero() || at.After(now) {
+		at = now
+	}
+	if at.Before(cur.CreatedAt.Time) {
+		at = cur.CreatedAt.Time
+	}
+	if !reCommit.MatchString(commit) {
+		commit = ""
+	}
+	r, err := q.SetAutofixMerged(ctx, db.SetAutofixMergedParams{ID: runID, ProjectID: projectID, MergedAt: ts(at), MergeCommit: commit})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotAllowed
 	}
@@ -396,13 +583,6 @@ func MarkMerged(ctx context.Context, pool *pgxpool.Pool, projectID, runID, token
 	summary := r.Summary
 	if summary == "" {
 		summary = "Auto-fix pull request merged: " + r.PrUrl
-	}
-	at := mergedAt
-	if at.IsZero() || at.After(now) {
-		at = now
-	}
-	if at.Before(r.CreatedAt.Time) {
-		at = r.CreatedAt.Time
 	}
 	_, err = verify.ReportFix(ctx, pool, projectID, r.IssueID, verify.Report{Source: "agent", TokenID: tokenID, Summary: summary, Files: r.Files}, at)
 	if errors.Is(err, verify.ErrTooManyAttempts) || errors.Is(err, verify.ErrNotFixable) {
@@ -482,14 +662,21 @@ func clipFiles(files []string) []string {
 type Mailer interface {
 	AutofixApproval(ctx context.Context, r db.AutofixRun) error
 	AutofixOffline(ctx context.Context, r db.AutofixRun) error
+	// RollbackNeedsYou: a rollback couldn't happen on its own (no merge
+	// commit known, or no daemon took it), so the founder has to revert.
+	RollbackNeedsYou(ctx context.Context, r db.AutofixRun) error
 }
 
 // SweepStats says what Sweep did.
-type SweepStats struct{ LeasesFailed, Expired, Emailed int }
+type SweepStats struct {
+	LeasesFailed, Expired, Emailed, AutoStarted int
+	RollbackSignals, Rollbacks, RollbacksStale  int
+}
 
 // Sweep runs every minute: runs whose daemon went quiet fail, unanswered
-// approvals expire, and approved runs whose project has no daemon online get
-// the fix prompt by email instead.
+// approvals expire, approved runs whose project has no daemon online get
+// the fix prompt by email instead, and the "auto" rule starts fixes for
+// issues whose impact grew past the threshold since they were explained.
 func Sweep(ctx context.Context, pool *pgxpool.Pool, m Mailer, now time.Time) (SweepStats, error) {
 	var st SweepStats
 	q := db.New(pool)
@@ -521,5 +708,18 @@ func Sweep(ctx context.Context, pool *pgxpool.Pool, m Mailer, now time.Time) (Sw
 		}
 		st.Emailed++
 	}
-	return st, nil
+	started, err := autoStart(ctx, pool, pgtype.Int8{}, now)
+	st.AutoStarted = len(started)
+	if err != nil {
+		return st, err
+	}
+	// Rollbacks (rollback.go): signals first, so the backstop's clock starts.
+	if st.RollbackSignals, err = watchRollbacks(ctx, pool, now); err != nil {
+		return st, err
+	}
+	if st.Rollbacks, err = backstop(ctx, pool, m, now); err != nil {
+		return st, err
+	}
+	st.RollbacksStale, err = expireRollbacks(ctx, pool, m, now)
+	return st, err
 }
