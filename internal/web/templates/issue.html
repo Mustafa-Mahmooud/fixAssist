@@ -109,12 +109,13 @@
     {{end}}
   </div>
   {{with $.Data.Feedback}}
-  <p class="muted small" style="margin-top:1rem">
+  <p class="muted small" style="margin-top:1rem" id="answers">
     {{range $n, $f := .}}{{if $n}} · {{end}}{{outcomeLabel $f.Outcome}} ({{if eq $f.Source "implicit"}}checked automatically{{else}}you said{{end}}, {{ago $f.CreatedAt.Time}}){{end}}
   </p>
+  {{template "pager" $.Data.FeedbackPager}}
   {{end}}
   {{with $.Data.Attempts}}
-  <h3>Fixes applied</h3>
+  <h3 id="attempts">Fixes applied</h3>
   <ul class="attempts">
     {{range .}}
     <li><b>Attempt {{.Attempt}}</b> · {{if eq .Source "agent"}}your AI agent{{else}}you{{end}} · {{ago .ReportedAt.Time}} ·
@@ -124,6 +125,7 @@
     </li>
     {{end}}
   </ul>
+  {{template "pager" $.Data.AttemptsPager}}
   {{end}}
 </section>
 {{else}}
@@ -155,7 +157,7 @@
   </form>
 </div>
 
-<details class="card small">
+<details class="card small" id="samples"{{if .Data.SamplesOpen}} open{{end}}>
   <summary><i class="ico ico-code"></i><b>Technical details</b> <span class="muted">(for developers)</span></summary>
   <p><b>Signature</b></p><pre>{{.Data.Issue.Signature}}</pre>
   <p><b>Fingerprint</b> <code>{{.Data.Issue.Fingerprint}}</code></p>
@@ -163,6 +165,7 @@
   {{range .Data.Samples}}
     <details><summary>Sample from {{ago .ReceivedAt.Time}} · release {{or .ReleaseID.String "—"}}</summary><pre>{{prettyJSON .Payload}}</pre></details>
   {{end}}
+  {{template "pager" .Data.SamplesPager}}
 </details>
 {{end}}
 

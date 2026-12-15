@@ -60,15 +60,22 @@ values (@project_id, @session_id, @tool, sqlc.narg(issue_id), @args, @reason, @r
 -- get_issue, ...) stays in the table but isn't listed.
 select a.id, a.tool, a.issue_id, a.reason, a.result, a.refused, a.at, coalesce(i.title, '')::text as issue_title
 from agent_actions a left join issues i on i.id = a.issue_id
-where a.project_id = $1 and (a.tool in ('start_fix', 'defer_issue', 'ask_founder', 'merge', 'rollback') or a.refused)
+where a.project_id = @project_id and (a.tool in ('start_fix', 'defer_issue', 'ask_founder', 'merge', 'rollback') or a.refused)
 order by a.at desc, a.id desc
-limit 30;
+limit @lim offset @off;
+
+-- name: CountRecentAgentActions :one
+select count(*)::bigint from agent_actions a
+where a.project_id = $1 and (a.tool in ('start_fix', 'defer_issue', 'ask_founder', 'merge', 'rollback') or a.refused);
 
 -- name: RecentAgentSessions :many
 select id, started_at, ended_at, calls, outcome from agent_sessions
-where project_id = $1
+where project_id = @project_id
 order by started_at desc, id desc
-limit 5;
+limit @lim offset @off;
+
+-- name: CountAgentSessions :one
+select count(*)::bigint from agent_sessions where project_id = $1;
 
 -- name: SupervisorIssues :many
 -- The open work, most impactful first, with what was tried.
@@ -124,9 +131,12 @@ select count(*)::bigint from agent_questions where project_id = @project_id and 
 -- name: AgentQuestions :many
 select q.id, q.issue_id, q.question, q.asked_at, q.answer, q.answered_at, coalesce(i.title, '')::text as issue_title
 from agent_questions q left join issues i on i.id = q.issue_id
-where q.project_id = $1
+where q.project_id = @project_id
 order by q.asked_at desc, q.id desc
-limit 20;
+limit @lim offset @off;
+
+-- name: CountAgentQuestions :one
+select count(*)::bigint from agent_questions where project_id = $1;
 
 -- name: AgentQuestionsSince :many
 -- The questions asked since @since, answered or not, for the supervisor's prompt.

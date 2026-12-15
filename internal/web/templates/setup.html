@@ -144,7 +144,7 @@
     <button type="submit" data-busy="Creating…">Create an agent token</button>
   </form>
   {{if .Data.AgentTokens}}
-  <div class="table-wrap">
+  <div class="table-wrap" id="agent-tokens">
     <table>
       <thead><tr><th>Token</th><th>Created</th><th>Last used</th><th></th></tr></thead>
       <tbody>
@@ -155,6 +155,7 @@
       </tbody>
     </table>
   </div>
+  {{template "pager" .Data.TokensPager}}
   {{end}}
   <p class="muted small">Then connect your agent{{if not .Data.NewToken}} (replace <code>&lt;your agent token&gt;</code>){{end}}:</p>
   {{range $i, $s := .Data.AgentSetups}}
@@ -239,6 +240,7 @@ fixassist install</pre>
       </tbody>
     </table>
   </div>
+  {{template "pager" .DaemonsPager}}
   {{else}}
   <p class="muted small">No computer connected yet. Run the command above in your code folder, then refresh this page.</p>
   {{end}}
@@ -318,6 +320,7 @@ fixassist install</pre>
     {{end}}
   </div>
   {{end}}
+  {{template "pager" .QuestionsPager}}
   {{end}}
   {{if .AgentSessions}}
   <h4>Its last looks</h4>
@@ -326,6 +329,7 @@ fixassist install</pre>
     <li>{{ago .StartedAt.Time}}: {{if .Outcome}}{{.Outcome}}{{else if .EndedAt.Valid}}<span class="muted">no summary</span>{{else}}<span class="muted">working…</span>{{end}}</li>
   {{end}}
   </ul>
+  {{template "pager" .SessionsPager}}
   {{end}}
   {{if .AgentActions}}
   <h4>What the agent did</h4>
@@ -339,6 +343,7 @@ fixassist install</pre>
       </tbody>
     </table>
   </div>
+  {{template "pager" .ActionsPager}}
   {{end}}
   {{end}}
 

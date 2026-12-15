@@ -14,7 +14,23 @@ const (
 	QuarantinedPerPage = 25 // Admin: quarantined fixes
 	AdminAppsPerPage   = 50 // Admin: ingest by app
 	AccountsPerPage    = 25 // Admin: accounts
+	IssuesPerPage      = 25 // Issues: the issues of a tab
+	ProjectsPerPage    = 20 // Projects: your apps
+	AgentPerPage       = 10 // Setup: the agent's actions, questions and sessions
+	RowsPerPage        = 25 // other lists (pages, speed, admin tables)
+	SummaryPerPage     = 10 // short summaries (top sources, devices, error codes, ...)
+	FunnelsPerPage     = 5  // Funnels: funnel cards (each a few steps tall)
+	SamplesPerPage     = 5  // Issue: raw samples (each a whole payload)
+	MaxSamples         = 50 // Issue: the samples it pages through
+	SessionsPerPage    = 5  // Setup: the agent's last looks (one line each)
 )
+
+// pageSlice pages a list that is already loaded: the rows on the requested
+// page, and its pager. Each list on a page needs its own param.
+func pageSlice[T any](r *http.Request, param string, items []T, size int, anchor string, chrono bool) ([]T, pager) {
+	p := pageOf(r, param, len(items), size, anchor, chrono)
+	return items[p.Offset():p.Last()], p
+}
 
 // pager is one page of a list: "11–20 of 43" with links to the pages either
 // side. Each list has its own query parameter, so two lists on one page page

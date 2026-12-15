@@ -11,6 +11,26 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countIssues = `-- name: CountIssues :one
+select count(*)::bigint from issues
+where project_id = $1
+  and ($2::text = '' or status = $2::text
+       or ($2::text = 'active' and status not in ('fixed', 'ignored')))
+`
+
+type CountIssuesParams struct {
+	ProjectID int64
+	Status    string
+}
+
+// The issues ListIssues pages through.
+func (q *Queries) CountIssues(ctx context.Context, arg CountIssuesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countIssues, arg.ProjectID, arg.Status)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countRecentLoginTokens = `-- name: CountRecentLoginTokens :one
 
 select count(*) from login_tokens where lower(email) = lower($1) and created_at > $2
@@ -416,13 +436,15 @@ from issues
 where project_id = $1
   and ($2::text = '' or status = $2::text
        or ($2::text = 'active' and status not in ('fixed', 'ignored')))
-order by impact_score desc, last_seen_at desc
-limit 200
+order by impact_score desc, last_seen_at desc, id desc
+limit $4 offset $3
 `
 
 type ListIssuesParams struct {
 	ProjectID int64
 	Status    string
+	Off       int32
+	Lim       int32
 }
 
 type ListIssuesRow struct {
@@ -441,7 +463,12 @@ type ListIssuesRow struct {
 }
 
 func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]ListIssuesRow, error) {
-	rows, err := q.db.Query(ctx, listIssues, arg.ProjectID, arg.Status)
+	rows, err := q.db.Query(ctx, listIssues,
+		arg.ProjectID,
+		arg.Status,
+		arg.Off,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}

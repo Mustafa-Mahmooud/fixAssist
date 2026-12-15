@@ -67,7 +67,7 @@
 <p class="muted">No apps added in the last 30 days.</p>
 {{end}}
 
-<h2>Newest accounts</h2>
+<h2 id="newest">Newest accounts</h2>
 <div class="card table-wrap">
   <table>
     <thead><tr><th>Account</th><th>Joined</th><th>Last active</th><th>Got to</th><th>Next step</th></tr></thead>
@@ -80,8 +80,9 @@
     </tbody>
   </table>
 </div>
+{{template "pager" .Data.RecentPager}}
 
-<h2>Biggest open issues across all apps</h2>
+<h2 id="top-issues">Biggest open issues across all apps</h2>
 <p class="muted small">Ranked by impact (people affected, key pages). Open one to see it as the owner does (you have full access).</p>
 <div class="card table-wrap">
   <table>
@@ -95,10 +96,11 @@
     </tbody>
   </table>
 </div>
+{{template "pager" .Data.IssuesPager}}
 
 <div class="grid-2">
   <div class="card table-wrap">
-    <h2>Issues by type</h2>
+    <h2 id="kinds">Issues by type</h2>
     <table>
       <thead><tr><th>Type</th><th class="num">Issues</th><th class="num">Fixed</th><th class="num">Events</th></tr></thead>
       <tbody>
@@ -106,21 +108,23 @@
       {{else}}<tr><td colspan="4" class="muted">No issues yet.</td></tr>{{end}}
       </tbody>
     </table>
+    {{template "pager" .Data.KindsPager}}
   </div>
   <div class="card table-wrap">
-    <h2>Apps by AI builder</h2>
+    <h2 id="builders">Apps by AI builder</h2>
     <table>
       <tbody>
       {{range .Data.Builders}}<tr><td>{{agentName .TargetAgent}}</td><td class="num">{{.Apps}} apps</td></tr>
       {{else}}<tr><td class="muted">No apps yet.</td></tr>{{end}}
       </tbody>
     </table>
+    {{template "pager" .Data.BuildersPager}}
   </div>
 </div>
 
 <div class="grid-2">
   <div class="card table-wrap">
-    <h2>AI by model, 30 days</h2>
+    <h2 id="models">AI by model, 30 days</h2>
     <table>
       <thead><tr><th>Model</th><th class="num">Prompts</th><th class="num">Cost</th><th class="num">Avg time</th><th class="num">Tokens in / out</th></tr></thead>
       <tbody>
@@ -128,15 +132,17 @@
       {{else}}<tr><td colspan="5" class="muted">No prompts in 30 days.</td></tr>{{end}}
       </tbody>
     </table>
+    {{template "pager" .Data.ModelsPager}}
   </div>
   <div class="card table-wrap">
-    <h2>AI cost by account, all time</h2>
+    <h2 id="costs">AI cost by account, all time</h2>
     <table>
       <tbody>
       {{range .Data.Costs}}<tr><td><a href="/admin/accounts/{{.ID}}">{{.Name}}</a></td><td class="num">${{printf "%.4f" .Cost}}</td></tr>
       {{else}}<tr><td class="muted">No AI spend yet.</td></tr>{{end}}
       </tbody>
     </table>
+    {{template "pager" .Data.CostsPager}}
   </div>
 </div>
 {{end}}

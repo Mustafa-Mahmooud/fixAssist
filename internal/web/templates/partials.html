@@ -22,7 +22,7 @@
 
 {{define "setup_status"}}
 {{/* Polls until the first issue is in: first for the first visit, then so the first issue appears here too. */}}
-<div id="setup-status"{{if not .FirstIssueID}} hx-get="/projects/{{.ProjectID}}/setup/status" hx-trigger="every {{if .Connected}}10s{{else}}3s{{end}}" hx-swap="outerHTML"{{end}}>
+<div id="setup-status"{{if not .FirstIssueID}} hx-get="/projects/{{.ProjectID}}/setup/status{{if gt .RejectedPager.Page 1}}?domains={{.RejectedPager.Page}}{{end}}" hx-trigger="every {{if .Connected}}10s{{else}}3s{{end}}" hx-swap="outerHTML"{{end}}>
   {{if .FirstIssueID}}
     <div class="flash good celebrate mascot-inline">
       {{template "mascot" "cheer"}}
@@ -50,7 +50,7 @@
   {{end}}
   {{if .Rejected}}
   <div class="notice">
-    <p><b>Visits from {{if eq (len .Rejected) 1}}another address{{else}}other addresses{{end}} were refused.</b> Fix Assistant only accepts visits from your app's addresses. If {{if eq (len .Rejected) 1}}this is{{else}}one is{{end}} your live app under another address (such as your own domain), allow it. If it's your builder's preview, you can allow it too, but publish your app and open the live address to finish setup.</p>
+    <p><b>Visits from {{if eq .RejectedPager.Total 1}}another address{{else}}other addresses{{end}} were refused.</b> Fix Assistant only accepts visits from your app's addresses. If {{if eq .RejectedPager.Total 1}}this is{{else}}one is{{end}} your live app under another address (such as your own domain), allow it. If it's your builder's preview, you can allow it too, but publish your app and open the live address to finish setup.</p>
     {{range .Rejected}}
     <form method="post" action="/projects/{{$.ProjectID}}/domains" class="row" style="margin:.4rem 0">
       <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="host" value="{{.Host}}">
@@ -58,6 +58,7 @@
       <button type="submit" class="secondary" data-busy="Allowing…">Allow</button>
     </form>
     {{end}}
+    {{template "pager" .RejectedPager}}
     <p class="muted small" style="margin-bottom:0">Don't recognize it? Leave it: someone may have copied your snippet to their own site.</p>
   </div>
   {{end}}
@@ -84,7 +85,7 @@
 {{define "issues_table"}}
 <div id="issues" data-live="15">
 {{if .Issues}}
-<p class="muted small">{{len .Issues}} {{if eq (len .Issues) 1}}issue{{else}}issues{{end}}, the ones hurting the most people first. Click one to see what broke and how to fix it.</p>
+<p class="muted small">{{.Pager.Total}} {{if eq .Pager.Total 1}}issue{{else}}issues{{end}}, the ones hurting the most people first. Click one to see what broke and how to fix it.{{if .Pager.Multiple}} Search looks through this page.{{end}}</p>
 <div class="card table-wrap">
   <table class="issues">
     <thead><tr>
@@ -113,6 +114,7 @@
     </tbody>
   </table>
 </div>
+{{template "pager" .Pager}}
 {{else}}
   {{if eq .Status "active"}}
   <div class="card empty good">

@@ -95,7 +95,7 @@ select i.id, i.project_id, p.name as app_name, o.id as org_id, o.name as org_nam
 from issues i join projects p on p.id = i.project_id join orgs o on o.id = p.org_id
 where i.status not in ('fixed', 'ignored') and (sqlc.narg(org_id)::bigint is null or o.id = sqlc.narg(org_id))
 order by i.impact_score desc, i.last_seen_at desc
-limit 20;
+limit 200;
 
 -- name: AdminIssueKinds :many
 select kind, count(*)::bigint as issues,

@@ -17,7 +17,7 @@
 </div>
 <div class="grid-2">
   <div class="card table-wrap">
-    <h2>Where visitors come from</h2>
+    <h2 id="sources">Where visitors come from</h2>
     <table>
       <thead><tr><th>Source</th><th class="num">Sessions</th><th class="num">Sign-ups</th></tr></thead>
       <tbody>
@@ -25,16 +25,19 @@
       {{else}}<tr><td colspan="3" class="muted">No visits yet. Once people open your app, you'll see here whether they came from Google, social media or a link.</td></tr>{{end}}
       </tbody>
     </table>
+    {{template "pager" .Data.SourcesPager}}
   </div>
   <div class="card table-wrap">
-    <h2>Devices</h2>
+    <h2 id="devices">Devices</h2>
     <table><tbody>
       {{range .Data.Devices}}<tr><td>{{deviceName .Value}}</td><td class="num"><span data-n>{{.Sessions}}</span> sessions</td></tr>{{else}}<tr><td class="muted">No visits yet.</td></tr>{{end}}
     </tbody></table>
-    <h2>Countries</h2>
+    {{template "pager" .Data.DevicesPager}}
+    <h2 id="countries">Countries</h2>
     <table><tbody>
       {{range .Data.Countries}}<tr><td>{{.Value}}</td><td class="num"><span data-n>{{.Sessions}}</span> sessions</td></tr>{{else}}<tr><td class="muted">No visits yet.</td></tr>{{end}}
     </tbody></table>
+    {{template "pager" .Data.CountriesPager}}
   </div>
 </div>
 </div>

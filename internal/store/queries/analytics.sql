@@ -14,7 +14,7 @@ from daily_overview where project_id = $1 and day between $2 and $3 order by day
 select source, coalesce(sum(sessions), 0)::bigint as sessions, coalesce(sum(visitors), 0)::bigint as visitors,
        coalesce(sum(signups), 0)::bigint as signups
 from daily_source_stats where project_id = $1 and day between $2 and $3
-group by source order by sessions desc limit 10;
+group by source order by sessions desc limit 500;
 
 -- name: TopPages :many
 select s.route,
@@ -26,22 +26,22 @@ select s.route,
        (select count(*) from issues i where i.project_id = s.project_id and i.route = s.route
           and i.status not in ('fixed', 'ignored'))::bigint as open_issues
 from daily_page_stats s where s.project_id = $1 and s.day between $2 and $3
-group by s.project_id, s.route order by views desc limit 30;
+group by s.project_id, s.route order by views desc limit 1000;
 
 -- name: TopClicks :many
 select route, label, coalesce(sum(clicks), 0)::bigint as clicks, coalesce(sum(visitors), 0)::bigint as visitors
 from daily_click_stats where project_id = $1 and day between $2 and $3
-group by route, label order by clicks desc limit 15;
+group by route, label order by clicks desc limit 500;
 
 -- name: TopEvents :many
 select name, coalesce(sum(events), 0)::bigint as events, coalesce(sum(visitors), 0)::bigint as visitors
 from daily_event_stats where project_id = $1 and day between $2 and $3
-group by name order by events desc limit 15;
+group by name order by events desc limit 500;
 
 -- name: TopDimension :many
 select value, coalesce(sum(sessions), 0)::bigint as sessions
 from daily_dimension_stats where project_id = $1 and dimension = $2 and day between $3 and $4
-group by value order by sessions desc limit 10;
+group by value order by sessions desc limit 500;
 
 -- Goals and funnels ---------------------------------------------------------
 

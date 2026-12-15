@@ -29,8 +29,9 @@ func (a *App) speedPage(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	shown, pg := pageSlice(r, "page", pages, RowsPerPage, "speed-pages", false)
 	a.render(w, 200, "speed", page{Title: "Speed", Session: sessionFrom(r), Data: map[string]any{
-		"Project": p, "Range": rng, "Device": device, "Site": site, "Pages": pages,
+		"Project": p, "Range": rng, "Device": device, "Site": site, "Pages": shown, "PagesPager": pg,
 		"Vitals": analytics.Vitals[:3], "More": analytics.Vitals[3:], "MinSamples": analytics.MinVitalSamples,
 	}})
 }

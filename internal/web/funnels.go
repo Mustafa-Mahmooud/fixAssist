@@ -184,8 +184,10 @@ func (a *App) funnelsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	sugJSON, _ := json.Marshal(suggestion)
 
+	views, funnelsPg := pageSlice(r, "funnels", views, FunnelsPerPage, "funnels-live", false)
+	gv, goalsPg := pageSlice(r, "goals", gv, SummaryPerPage, "goals-live", false)
 	a.render(w, 200, "funnels", page{Title: "Funnels", Session: sessionFrom(r), Data: map[string]any{
-		"Project": p, "Range": rng, "Funnels": views, "Goals": gv,
+		"Project": p, "Range": rng, "Funnels": views, "Goals": gv, "FunnelsPager": funnelsPg, "GoalsPager": goalsPg,
 		"Suggestion": strings.Join(sugLabels, " → "), "SuggestionJSON": string(sugJSON),
 	}})
 }

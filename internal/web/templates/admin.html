@@ -26,7 +26,7 @@
 
 <p class="muted">Staff only. <a href="/admin/github">GitHub App</a>. Raw issue data: <code>/admin/issues/&lt;id&gt;</code>. Prometheus metrics: <code>/metrics</code> (localhost or bearer token).</p>
 
-<h2>Fix prompts: did they work?</h2>
+<h2 id="outcomes">Fix prompts: did they work?</h2>
 <p><b>{{.Data.Overall}}</b> <span class="muted small">(MVP gate: about half marked worked, explicit + implicit answers)</span></p>
 <div class="card table-wrap">
   <table>
@@ -38,6 +38,7 @@
     </tbody>
   </table>
 </div>
+{{template "pager" .Data.OutcomesPager}}
 
 <h2 id="quarantined">Quarantined fix patterns</h2>
 <p class="muted small">A pattern is quarantined after 5 or more answers with under 30% worked; new issues with it get a diagnose-in-your-code prompt instead. Rewrite the catalog entry, then reset.</p>
@@ -58,6 +59,7 @@
 <p class="muted small">Responses since this server started:
   {{range .Data.Codes}}<code>{{.Code}}</code> {{.Count}} &nbsp;{{else}}none yet{{end}}
   (429 = rate or monthly quota limited)</p>
+{{template "pager" .Data.CodesPager}}
 <div class="card table-wrap">
   <table>
     <thead><tr><th>Project</th><th>Org</th><th class="num">Events 1 h</th><th class="num">Events 24 h</th><th class="num">Issues</th><th class="num">Suggestions</th><th class="num">Worked / didn't</th><th class="num">AI cost</th></tr></thead>
@@ -70,7 +72,7 @@
 </div>
 {{template "pager" .Data.AppsPager}}
 
-<h2>Queues</h2>
+<h2 id="queues">Queues</h2>
 <div class="grid">
   <div class="card table-wrap">
     <table>
@@ -79,6 +81,7 @@
       {{range .Data.Queues}}<tr><td>{{.Queue}}</td><td>{{.State}}</td><td class="num">{{.Jobs}}</td></tr>{{else}}<tr><td colspan="3" class="muted">All queues empty.</td></tr>{{end}}
       </tbody>
     </table>
+    {{template "pager" .Data.QueuesPager}}
   </div>
   <div class="card table-wrap">
     <table>
@@ -87,6 +90,7 @@
       {{range .Data.Lags}}<tr><td>{{.Queue}}</td><td class="num">{{printf "%.0f" .LagSeconds}} s</td></tr>{{else}}<tr><td colspan="2" class="muted">Nothing waiting.</td></tr>{{end}}
       </tbody>
     </table>
+    {{template "pager" .Data.LagsPager}}
     <p class="muted small">FDR: split ingest onto its own box when grouping lag stays over 60 s.</p>
   </div>
 </div>

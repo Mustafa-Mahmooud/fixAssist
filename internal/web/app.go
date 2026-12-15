@@ -284,8 +284,9 @@ func (a *App) renderProjects(w http.ResponseWriter, r *http.Request, status int,
 	if len(list) == 0 {
 		name, title = "welcome", "Welcome" // first visit: what this is, then the first app
 	}
+	shown, pg := pageSlice(r, "page", list, ProjectsPerPage, "project-list", false)
 	a.render(w, status, name, page{Title: title, Session: s, Error: errMsg, Data: map[string]any{
-		"Projects": list, "Agents": projects.Agents, "Form": r.PostForm,
+		"Projects": shown, "ProjectsPager": pg, "Agents": projects.Agents, "Form": r.PostForm,
 	}})
 }
 
@@ -380,17 +381,18 @@ func (a *App) fail(w http.ResponseWriter, err error) {
 // --- setup ----------------------------------------------------------------
 
 type setupStatus struct {
-	ProjectID    int64
-	CSRF         string
-	Events       int64 // errors from the browser and the server
-	ServerEvents int64
-	PageViews    int64
-	Connected    bool
-	LastEventAt  time.Time
-	FirstIssueID int64          // 0 until the first issue
-	TestURL      string         // opens the site with ?fixassist-test
-	Rejected     []RejectedSite // addresses whose visits were refused
-	OfferGitHub  bool           // connected, GitHub App on, no repository yet
+	ProjectID     int64
+	CSRF          string
+	Events        int64 // errors from the browser and the server
+	ServerEvents  int64
+	PageViews     int64
+	Connected     bool
+	LastEventAt   time.Time
+	FirstIssueID  int64          // 0 until the first issue
+	TestURL       string         // opens the site with ?fixassist-test
+	Rejected      []RejectedSite // addresses whose visits were refused
+	RejectedPager pager          // the page of Rejected shown (it keeps its page while polling)
+	OfferGitHub   bool           // connected, GitHub App on, no repository yet
 }
 
 func (a *App) status(r *http.Request, p db.GetOrgProjectRow) (setupStatus, error) {
@@ -400,7 +402,11 @@ func (a *App) status(r *http.Request, p db.GetOrgProjectRow) (setupStatus, error
 	}
 	out := setupStatus{ProjectID: p.ID, CSRF: sessionFrom(r).CSRF, Events: st.Events, ServerEvents: st.ServerEvents, PageViews: st.PageViews,
 		Connected: st.Events+st.PageViews > 0, LastEventAt: st.LastEventAt.Time}
-	return out, a.setupExtras(r.Context(), p, &out)
+	if err := a.setupExtras(r.Context(), p, &out); err != nil {
+		return out, err
+	}
+	out.Rejected, out.RejectedPager = pageSlice(r, "domains", out.Rejected, SummaryPerPage, "setup-status", false)
+	return out, nil
 }
 
 func (a *App) setupPage(w http.ResponseWriter, r *http.Request) {
@@ -438,6 +444,7 @@ func (a *App) renderSetup(w http.ResponseWriter, r *http.Request, p db.GetOrgPro
 		a.fail(w, err)
 		return
 	}
+	shownTokens, tokensPg := pageSlice(r, "tokens", tokens, SummaryPerPage, "agent-tokens", true)
 	shown := newToken
 	if shown == "" {
 		shown = "<your agent token>"
@@ -456,7 +463,7 @@ func (a *App) renderSetup(w http.ResponseWriter, r *http.Request, p db.GetOrgPro
 		"Project": p, "ScriptTag": tag, "Prompt": InstallPrompt(p.TargetAgent, tag), "Status": st,
 		"GitHub": a.githubStatus(r, p.ID),
 		"DSN":    dsn, "ServerPrompt": ServerPrompt(dsn), "ServerSnippets": ServerSnippets(dsn),
-		"AgentTokens": tokens, "NewToken": newToken, "MCPURL": mcpURL,
+		"AgentTokens": shownTokens, "TokensPager": tokensPg, "NewToken": newToken, "MCPURL": mcpURL,
 		"AgentSetups": AgentSetups(mcpURL, shown), "LoopPrompt": LoopPrompt(), "MaxAttempts": verify.MaxAttempts,
 	}})
 }
@@ -548,13 +555,20 @@ func (a *App) issuesPage(w http.ResponseWriter, r *http.Request) {
 	if !valid {
 		status = "active"
 	}
-	issues, err := db.New(a.Pool).ListIssues(r.Context(), db.ListIssuesParams{ProjectID: p.ID, Status: status})
+	q := db.New(a.Pool)
+	total, err := q.CountIssues(r.Context(), db.CountIssuesParams{ProjectID: p.ID, Status: status})
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	pg := pageOf(r, "page", int(total), IssuesPerPage, "issues", false)
+	issues, err := q.ListIssues(r.Context(), db.ListIssuesParams{ProjectID: p.ID, Status: status, Lim: pg.Limit(), Off: pg.Off()})
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
 	a.render(w, 200, "issues", page{Title: "Issues", Session: sessionFrom(r), Data: map[string]any{
-		"Project": p, "Issues": issues, "Status": status, "Tabs": issueTabs,
+		"Project": p, "Issues": issues, "Status": status, "Tabs": issueTabs, "Pager": pg,
 	}})
 }
 
@@ -598,14 +612,16 @@ func (a *App) issuePage(w http.ResponseWriter, r *http.Request) {
 			counts[i] = int(h.Events)
 		}
 	}
-	samples, err := q.IssueSamples(r.Context(), db.IssueSamplesParams{IssueID: is.ID, Limit: 5})
+	samples, err := q.IssueSamples(r.Context(), db.IssueSamplesParams{IssueID: is.ID, Limit: MaxSamples})
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
+	samples, samplesPg := pageSlice(r, "samples", samples, SamplesPerPage, "samples", true)
 	data := map[string]any{
 		"Project": p, "Issue": is, "Samples": samples, "Spark": sparkline(counts, "events per hour, last 7 days"),
 		"Agents": projects.Agents, "Agent": p.TargetAgent,
+		"SamplesPager": samplesPg, "SamplesOpen": r.URL.Query().Has("samples"),
 	}
 	// The founder can switch the target agent on any issue (FDR); in agent
 	// mode the prompt is re-rendered, nothing is regenerated.
@@ -617,13 +633,13 @@ func (a *App) issuePage(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	data["Feedback"] = fb
+	data["Feedback"], data["FeedbackPager"] = pageSlice(r, "answers", fb, SummaryPerPage, "answers", true)
 	attempts, err := q.FixAttempts(r.Context(), is.ID)
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
-	data["Attempts"] = attempts
+	data["Attempts"], data["AttemptsPager"] = pageSlice(r, "attempts", attempts, SummaryPerPage, "attempts", false)
 	if data["Autofix"], err = a.autofixIssue(r.Context(), p.ID, is.ID); err != nil {
 		a.fail(w, err)
 		return

@@ -24,7 +24,7 @@
 </div>
 
 {{if $d.Pages}}
-<div class="card table-wrap">
+<div class="card table-wrap" id="speed-pages">
   <table>
     <thead><tr>
       <th data-sort="text" tabindex="0">Page</th>
@@ -52,6 +52,7 @@
     </tbody>
   </table>
 </div>
+{{template "pager" $d.PagesPager}}
 <p class="muted small">Pages with problems come first. “—” means fewer than {{$d.MinSamples}} measurements so far. Elements and file names come from your visitors' browsers.</p>
 {{$fcp := index $d.Site.Stats "FCP"}}{{$ttfb := index $d.Site.Stats "TTFB"}}
 {{if or $fcp.Rating $ttfb.Rating}}<p class="muted small">Also measured, whole app: first paint {{vitalText "FCP" $fcp}} ({{vitalWord $fcp.Rating}}), server response {{vitalText "TTFB" $ttfb}} ({{vitalWord $ttfb.Rating}}).</p>{{end}}

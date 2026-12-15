@@ -83,8 +83,15 @@ from issues
 where project_id = @project_id
   and (@status::text = '' or status = @status::text
        or (@status::text = 'active' and status not in ('fixed', 'ignored')))
-order by impact_score desc, last_seen_at desc
-limit 200;
+order by impact_score desc, last_seen_at desc, id desc
+limit @lim offset @off;
+
+-- name: CountIssues :one
+-- The issues ListIssues pages through.
+select count(*)::bigint from issues
+where project_id = @project_id
+  and (@status::text = '' or status = @status::text
+       or (@status::text = 'active' and status not in ('fixed', 'ignored')));
 
 -- name: GetIssue :one
 select * from issues where id = $1 and project_id = $2;

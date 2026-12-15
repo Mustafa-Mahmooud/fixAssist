@@ -30,6 +30,38 @@ func TestPager(t *testing.T) {
 	}
 }
 
+// pageSlice pages a loaded list: the rows of the asked-for page, never out
+// of range, and an empty list is one empty page.
+func TestPageSlice(t *testing.T) {
+	items := make([]int, 23)
+	for i := range items {
+		items[i] = i
+	}
+	for _, c := range []struct {
+		query      string
+		first, n   int
+		page, pgs  int
+		multiple   bool
+		emptyInput bool
+	}{
+		{"/x", 0, 10, 1, 3, true, false},
+		{"/x?rows=2", 10, 10, 2, 3, true, false},
+		{"/x?rows=3", 20, 3, 3, 3, true, false},
+		{"/x?rows=99", 20, 3, 3, 3, true, false}, // past the end: the last page
+		{"/x?rows=abc", 0, 10, 1, 3, true, false},
+		{"/x?rows=2", 0, 0, 1, 1, false, true}, // nothing to page
+	} {
+		in := items
+		if c.emptyInput {
+			in = nil
+		}
+		got, p := pageSlice(httptest.NewRequest("GET", c.query, nil), "rows", in, 10, "rows", false)
+		if len(got) != c.n || p.Page != c.page || p.Pages != c.pgs || p.Multiple() != c.multiple || (c.n > 0 && got[0] != c.first) {
+			t.Errorf("%s: %d rows from %v, page %d of %d, multiple %v", c.query, len(got), got, p.Page, p.Pages, p.Multiple())
+		}
+	}
+}
+
 func TestPagerLinks(t *testing.T) {
 	// Other parameters (a tab, another list's page) are kept; page 1 drops
 	// the parameter.

@@ -78,8 +78,14 @@ select q.id, q.issue_id, q.question, q.asked_at, q.answer, q.answered_at, coales
 from agent_questions q left join issues i on i.id = q.issue_id
 where q.project_id = $1
 order by q.asked_at desc, q.id desc
-limit 20
+limit $3 offset $2
 `
+
+type AgentQuestionsParams struct {
+	ProjectID int64
+	Off       int32
+	Lim       int32
+}
 
 type AgentQuestionsRow struct {
 	ID         int64
@@ -91,8 +97,8 @@ type AgentQuestionsRow struct {
 	IssueTitle string
 }
 
-func (q *Queries) AgentQuestions(ctx context.Context, projectID int64) ([]AgentQuestionsRow, error) {
-	rows, err := q.db.Query(ctx, agentQuestions, projectID)
+func (q *Queries) AgentQuestions(ctx context.Context, arg AgentQuestionsParams) ([]AgentQuestionsRow, error) {
+	rows, err := q.db.Query(ctx, agentQuestions, arg.ProjectID, arg.Off, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -276,6 +282,17 @@ func (q *Queries) CountAgentCall(ctx context.Context, id int64) (int32, error) {
 	return calls, err
 }
 
+const countAgentQuestions = `-- name: CountAgentQuestions :one
+select count(*)::bigint from agent_questions where project_id = $1
+`
+
+func (q *Queries) CountAgentQuestions(ctx context.Context, projectID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countAgentQuestions, projectID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countAgentQuestionsSince = `-- name: CountAgentQuestionsSince :one
 select count(*)::bigint from agent_questions where project_id = $1 and asked_at > $2
 `
@@ -287,6 +304,29 @@ type CountAgentQuestionsSinceParams struct {
 
 func (q *Queries) CountAgentQuestionsSince(ctx context.Context, arg CountAgentQuestionsSinceParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countAgentQuestionsSince, arg.ProjectID, arg.Since)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countAgentSessions = `-- name: CountAgentSessions :one
+select count(*)::bigint from agent_sessions where project_id = $1
+`
+
+func (q *Queries) CountAgentSessions(ctx context.Context, projectID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countAgentSessions, projectID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const countRecentAgentActions = `-- name: CountRecentAgentActions :one
+select count(*)::bigint from agent_actions a
+where a.project_id = $1 and (a.tool in ('start_fix', 'defer_issue', 'ask_founder', 'merge', 'rollback') or a.refused)
+`
+
+func (q *Queries) CountRecentAgentActions(ctx context.Context, projectID int64) (int64, error) {
+	row := q.db.QueryRow(ctx, countRecentAgentActions, projectID)
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -586,8 +626,14 @@ select a.id, a.tool, a.issue_id, a.reason, a.result, a.refused, a.at, coalesce(i
 from agent_actions a left join issues i on i.id = a.issue_id
 where a.project_id = $1 and (a.tool in ('start_fix', 'defer_issue', 'ask_founder', 'merge', 'rollback') or a.refused)
 order by a.at desc, a.id desc
-limit 30
+limit $3 offset $2
 `
+
+type RecentAgentActionsParams struct {
+	ProjectID int64
+	Off       int32
+	Lim       int32
+}
 
 type RecentAgentActionsRow struct {
 	ID         int64
@@ -602,8 +648,8 @@ type RecentAgentActionsRow struct {
 
 // The agent's decisions and refusals for the dashboard; looking (list_issues,
 // get_issue, ...) stays in the table but isn't listed.
-func (q *Queries) RecentAgentActions(ctx context.Context, projectID int64) ([]RecentAgentActionsRow, error) {
-	rows, err := q.db.Query(ctx, recentAgentActions, projectID)
+func (q *Queries) RecentAgentActions(ctx context.Context, arg RecentAgentActionsParams) ([]RecentAgentActionsRow, error) {
+	rows, err := q.db.Query(ctx, recentAgentActions, arg.ProjectID, arg.Off, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -635,8 +681,14 @@ const recentAgentSessions = `-- name: RecentAgentSessions :many
 select id, started_at, ended_at, calls, outcome from agent_sessions
 where project_id = $1
 order by started_at desc, id desc
-limit 5
+limit $3 offset $2
 `
+
+type RecentAgentSessionsParams struct {
+	ProjectID int64
+	Off       int32
+	Lim       int32
+}
 
 type RecentAgentSessionsRow struct {
 	ID        int64
@@ -646,8 +698,8 @@ type RecentAgentSessionsRow struct {
 	Outcome   string
 }
 
-func (q *Queries) RecentAgentSessions(ctx context.Context, projectID int64) ([]RecentAgentSessionsRow, error) {
-	rows, err := q.db.Query(ctx, recentAgentSessions, projectID)
+func (q *Queries) RecentAgentSessions(ctx context.Context, arg RecentAgentSessionsParams) ([]RecentAgentSessionsRow, error) {
+	rows, err := q.db.Query(ctx, recentAgentSessions, arg.ProjectID, arg.Off, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
