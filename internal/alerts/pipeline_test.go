@@ -188,7 +188,10 @@ func TestExplainAndAlertPipeline(t *testing.T) {
 		t.Errorf("alert email:\n%s\n%s", m.Subject, m.Text)
 	}
 
-	// Digest: at 09:00 UTC, one summary with the 8 new issues; running again sends nothing.
+	// Digest: at 09:00 UTC, one summary; running again sends nothing. Seven of
+	// the eight issues are listed: the Supabase wrong password is expected
+	// behaviour, so it is counted on the Expected tab but kept out of the
+	// founder's daily summary (internal/triage).
 	notifier.Now = func() time.Time { return time.Now().UTC().Truncate(24 * time.Hour).Add(9*time.Hour + 5*time.Minute) }
 	sent, err := notifier.RunDigests(ctx)
 	if err != nil || sent != 1 {
@@ -199,8 +202,16 @@ func TestExplainAndAlertPipeline(t *testing.T) {
 	}
 	var body string
 	_ = pool.QueryRow(ctx, "select body from alert_log where kind = 'digest'").Scan(&body)
-	if !strings.Contains(body, "New issues (8)") || !strings.Contains(body, "Still open: 8") {
+	if !strings.Contains(body, "New issues (7)") || !strings.Contains(body, "Still open: 7") {
 		t.Errorf("digest body:\n%s", body)
+	}
+	// Say why it is 7 and not 8, so a later change to these counts has to
+	// account for which issue went missing and whether that was intended.
+	if n := scalar(t, pool, "select count(*) from issues where triage <> 'real'"); n != 1 {
+		t.Errorf("expected issues = %d, want the one wrong password", n)
+	}
+	if strings.Contains(body, "Invalid login credentials") {
+		t.Errorf("the daily summary lists a wrong password:\n%s", body)
 	}
 
 	// Regression: fix the TypeError issue in build 1, send build 2's event
