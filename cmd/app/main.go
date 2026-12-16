@@ -350,7 +350,7 @@ func retention(ctx context.Context, log *slog.Logger, args []string) error {
 
 func admin(ctx context.Context, log *slog.Logger, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: app admin create-project|list-projects|rotate-key|set-quota|login-link")
+		return errors.New("usage: app admin create-project|list-projects|rotate-key|set-quota|login-link|triage")
 	}
 	pool, err := openDB(ctx)
 	if err != nil {
@@ -458,11 +458,108 @@ func admin(ctx context.Context, log *slog.Logger, args []string) error {
 			return errors.New("--quota must be positive")
 		}
 		return svc.SetQuota(ctx, *id, *quota)
+
+	case "triage":
+		// Read-only: how the errors divide between the ones worth acting on
+		// and the ones every app produces (docs/triage.md). Expected issues
+		// never email, so this is the one place a wrong verdict would
+		// otherwise stay quiet.
+		fs := flag.NewFlagSet("triage", flag.ExitOnError)
+		id := fs.Int64("project", 0, "only this project (0 = every project)")
+		_ = fs.Parse(args[1:])
+		return triageReport(ctx, db.New(pool), *id)
 	}
 	return fmt.Errorf("unknown admin command %q", args[0])
 }
 
 // evalCmd runs the golden set (FDR: "app eval --prompt=v2 ... reports changes").
+// triageReport prints the triage split, what is promoted, and which catalog
+// entry put each not-real issue where it is. Read-only, so it is safe to run
+// against production from the service's shell.
+func triageReport(ctx context.Context, q *db.Queries, projectID int64) error {
+	scope := pgtype.Int8{Int64: projectID, Valid: projectID != 0}
+	if projectID != 0 {
+		fmt.Printf("project %d\n", projectID)
+	}
+
+	split, err := q.TriageSplit(ctx, scope)
+	if err != nil {
+		return err
+	}
+	if len(split) == 0 {
+		fmt.Println("no issues yet")
+		return nil
+	}
+	tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "CLASS\tISSUES\tEVENTS\tPEOPLE\tPINNED")
+	var total int64
+	for _, r := range split {
+		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\n", r.Triage, r.Issues, r.Events, r.People, r.Pinned)
+		total += r.Issues
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	fmt.Printf("%d issue(s) in total.\n", total)
+
+	// Until the backfill drains, the split understates the expected ones.
+	pending, err := q.TriagePending(ctx, scope)
+	if err != nil {
+		return err
+	}
+	if pending > 0 {
+		fmt.Printf("\n%d issue(s) not classified yet: the backfill runs hourly, %d at a time.\n",
+			pending, jobs.TriageBatch)
+	}
+
+	promoted, err := q.TriagePromoted(ctx, scope)
+	if err != nil {
+		return err
+	}
+	if len(promoted) > 0 {
+		fmt.Println("\nPromoted into the main list right now:")
+		tw = tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(tw, "REASON\tISSUES\tEVENTS IN THE HOUR")
+		for _, r := range promoted {
+			fmt.Fprintf(tw, "%s\t%d\t%d\n", r.PromotedReason, r.Issues, r.Events)
+		}
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+	}
+
+	byKey, err := q.TriageByKey(ctx, scope)
+	if err != nil {
+		return err
+	}
+	if len(byKey) == 0 {
+		fmt.Println("\nNothing is classified expected or load.")
+		return nil
+	}
+	fmt.Println("\nWhat is being kept out of \"Needs attention\", and why:")
+	tw = tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(tw, "CLASS\tCATALOG ENTRY\tISSUES\tEVENTS")
+	unmatched := int64(0)
+	for _, r := range byKey {
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%d\n", r.Triage, r.Key, r.Issues, r.Events)
+		if r.Key == "(nothing matched)" {
+			unmatched += r.Issues
+		}
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	fmt.Println("\nRead this list by eye: expected issues never email, so a wrong verdict here\n" +
+		"is the one mistake that stays quiet. Anything that isn't plainly a visitor's\n" +
+		"own doing belongs in \"Needs attention\" -- open it and press \"This is a real problem\".")
+	if unmatched > 0 {
+		fmt.Printf("\nWarning: %d issue(s) are not real but matched no catalog entry. An\n"+
+			"unmatched event is meant to be classified real, so that is a bug, not a\n"+
+			"judgement call. Please report it.\n", unmatched)
+	}
+	return nil
+}
+
 func evalCmd(args []string) error {
 	fs := flag.NewFlagSet("eval", flag.ExitOnError)
 	agent := fs.String("agent", "lovable", "agent style: "+strings.Join(projects.Agents, ", "))

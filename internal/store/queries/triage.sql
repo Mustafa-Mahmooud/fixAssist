@@ -124,3 +124,46 @@ select i.id, i.project_id, i.kind, i.title, i.route, i.status, i.triage, i.triag
        i.event_count, i.user_count, p.name as project_name, p.target_agent
 from issues i join projects p on p.id = i.project_id
 where i.id = $1;
+
+-- name: TriageSplit :many
+-- `app admin triage`: how the errors divide between the ones worth acting on
+-- and the ones every app produces. Read-only.
+select triage, count(*)::bigint as issues,
+       coalesce(sum(event_count), 0)::bigint as events,
+       coalesce(sum(user_count), 0)::bigint as people,
+       count(*) filter (where triage_pinned)::bigint as pinned
+from issues
+where sqlc.narg(project_id)::bigint is null or project_id = sqlc.narg(project_id)::bigint
+group by triage
+order by issues desc;
+
+-- name: TriageByKey :many
+-- Which catalog entry put each not-real issue where it is, loudest first. This
+-- is the list worth reading by eye: expected issues never email, so a wrong
+-- verdict here is the one mistake that stays quiet.
+select triage, coalesce(nullif(triage_key, ''), '(nothing matched)')::text as key,
+       count(*)::bigint as issues,
+       coalesce(sum(event_count), 0)::bigint as events
+from issues
+where triage <> 'real'
+  and (sqlc.narg(project_id)::bigint is null or project_id = sqlc.narg(project_id)::bigint)
+group by 1, 2
+order by issues desc
+limit 50;
+
+-- name: TriagePending :one
+-- Issues the backfill has not classified yet. Falls to zero a few hundred at
+-- a time; until it does, the split above understates the expected ones.
+select count(*)::bigint from issues
+where triage_at is null
+  and (sqlc.narg(project_id)::bigint is null or project_id = sqlc.narg(project_id)::bigint);
+
+-- name: TriagePromoted :many
+-- Issues a spike has pulled back into the main list right now.
+select promoted_reason, count(*)::bigint as issues,
+       coalesce(sum(promoted_events), 0)::bigint as events
+from issues
+where promoted_reason <> ''
+  and (sqlc.narg(project_id)::bigint is null or project_id = sqlc.narg(project_id)::bigint)
+group by 1
+order by issues desc;
