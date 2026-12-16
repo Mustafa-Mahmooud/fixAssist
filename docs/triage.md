@@ -135,6 +135,42 @@ thousands. "Ignore this issue" is what silences one for good. The founder's own
 "Auto-fix this" button is deliberately not gated on triage either: if they
 disagree, it is their call.
 
+## Checking what it decided
+
+```
+app admin triage              # every project
+app admin triage --project 7  # one
+```
+
+Read-only, so it is safe against production from the service's shell (the same
+place [deploy-free.md](deploy-free.md) has you run `app admin login-link`). It
+prints the split, anything promoted right now, and which catalog entry put each
+not-real issue where it is:
+
+```
+CLASS     ISSUES  EVENTS  PEOPLE  PINNED
+real      184     9021    612     1
+expected  37      4410    388     0
+load      3       210     44      0
+
+What is being kept out of "Needs attention", and why:
+CLASS     CATALOG ENTRY             ISSUES  EVENTS
+expected  auth.invalid_credentials  21      3980
+expected  noise.aborted             14      390
+load      net.gateway               3       210
+```
+
+The second table is the one to read by eye. Expected issues never email, so a
+wrong verdict there is the only mistake that stays quiet; anything that isn't
+plainly a visitor's own doing should be opened and marked "This is a real
+problem". An entry reading `(nothing matched)` under a non-real class is a bug
+rather than a judgement call — unmatched events are meant to come out `real` —
+and the command says so.
+
+While `triage_at` is still null for some issues the backfill hasn't reached
+them, so the split understates the expected ones; the command prints how many
+are left.
+
 ## Code
 
 - `internal/triage/` — classes, promotion arithmetic, all founder-facing wording.
@@ -143,3 +179,4 @@ disagree, it is their call.
 - `internal/jobs/triage.go` — the backfill and the sweep.
 - `internal/alerts/promoted.go` — `CheckPromoted`.
 - `internal/store/queries/triage.sql`, migration `00029_issue_triage.sql`.
+- `cmd/app/main.go` — `app admin triage`, the read-only report above.

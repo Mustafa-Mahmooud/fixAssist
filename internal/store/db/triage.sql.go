@@ -249,6 +249,105 @@ func (q *Queries) SetIssueTriage(ctx context.Context, arg SetIssueTriageParams) 
 	return err
 }
 
+const triageByKey = `-- name: TriageByKey :many
+select triage, coalesce(nullif(triage_key, ''), '(nothing matched)')::text as key,
+       count(*)::bigint as issues,
+       coalesce(sum(event_count), 0)::bigint as events
+from issues
+where triage <> 'real'
+  and ($1::bigint is null or project_id = $1::bigint)
+group by 1, 2
+order by issues desc
+limit 50
+`
+
+type TriageByKeyRow struct {
+	Triage string
+	Key    string
+	Issues int64
+	Events int64
+}
+
+// Which catalog entry put each not-real issue where it is, loudest first. This
+// is the list worth reading by eye: expected issues never email, so a wrong
+// verdict here is the one mistake that stays quiet.
+func (q *Queries) TriageByKey(ctx context.Context, projectID pgtype.Int8) ([]TriageByKeyRow, error) {
+	rows, err := q.db.Query(ctx, triageByKey, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TriageByKeyRow{}
+	for rows.Next() {
+		var i TriageByKeyRow
+		if err := rows.Scan(
+			&i.Triage,
+			&i.Key,
+			&i.Issues,
+			&i.Events,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const triagePending = `-- name: TriagePending :one
+select count(*)::bigint from issues
+where triage_at is null
+  and ($1::bigint is null or project_id = $1::bigint)
+`
+
+// Issues the backfill has not classified yet. Falls to zero a few hundred at
+// a time; until it does, the split above understates the expected ones.
+func (q *Queries) TriagePending(ctx context.Context, projectID pgtype.Int8) (int64, error) {
+	row := q.db.QueryRow(ctx, triagePending, projectID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const triagePromoted = `-- name: TriagePromoted :many
+select promoted_reason, count(*)::bigint as issues,
+       coalesce(sum(promoted_events), 0)::bigint as events
+from issues
+where promoted_reason <> ''
+  and ($1::bigint is null or project_id = $1::bigint)
+group by 1
+order by issues desc
+`
+
+type TriagePromotedRow struct {
+	PromotedReason string
+	Issues         int64
+	Events         int64
+}
+
+// Issues a spike has pulled back into the main list right now.
+func (q *Queries) TriagePromoted(ctx context.Context, projectID pgtype.Int8) ([]TriagePromotedRow, error) {
+	rows, err := q.db.Query(ctx, triagePromoted, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TriagePromotedRow{}
+	for rows.Next() {
+		var i TriagePromotedRow
+		if err := rows.Scan(&i.PromotedReason, &i.Issues, &i.Events); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const triageSpikeCandidates = `-- name: TriageSpikeCandidates :many
 with cand as (
   select i.id, i.project_id, i.triage, i.triage_key, coalesce(i.route, '') as route,
@@ -360,6 +459,53 @@ func (q *Queries) TriageSpikeCandidates(ctx context.Context, arg TriageSpikeCand
 			&i.QuietHours,
 			&i.Views,
 			&i.Views24h,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const triageSplit = `-- name: TriageSplit :many
+select triage, count(*)::bigint as issues,
+       coalesce(sum(event_count), 0)::bigint as events,
+       coalesce(sum(user_count), 0)::bigint as people,
+       count(*) filter (where triage_pinned)::bigint as pinned
+from issues
+where $1::bigint is null or project_id = $1::bigint
+group by triage
+order by issues desc
+`
+
+type TriageSplitRow struct {
+	Triage string
+	Issues int64
+	Events int64
+	People int64
+	Pinned int64
+}
+
+// `app admin triage`: how the errors divide between the ones worth acting on
+// and the ones every app produces. Read-only.
+func (q *Queries) TriageSplit(ctx context.Context, projectID pgtype.Int8) ([]TriageSplitRow, error) {
+	rows, err := q.db.Query(ctx, triageSplit, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TriageSplitRow{}
+	for rows.Next() {
+		var i TriageSplitRow
+		if err := rows.Scan(
+			&i.Triage,
+			&i.Issues,
+			&i.Events,
+			&i.People,
+			&i.Pinned,
 		); err != nil {
 			return nil, err
 		}
