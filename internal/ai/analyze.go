@@ -185,8 +185,20 @@ func (a *Analyzer) Analyze(ctx context.Context, pool *pgxpool.Pool, issueID int6
 		if err != nil {
 			return err
 		}
+		// The authoritative classification. Grouping guessed from a single
+		// event; this saw every sample and the whole ordered catalog, which
+		// is what tells a stale refresh token from a wrong password -- they
+		// share an error code, and only the catalog's order separates them.
+		// A key nothing matched, and a class a person pinned, change nothing.
+		if err := q.RetriageIssue(ctx, db.RetriageIssueParams{
+			ID: issueID, Triage: ClassForKey(s.CatalogKey), TriageKey: s.CatalogKey,
+		}); err != nil {
+			return err
+		}
+
 		var model pgtype.Text
 		if mr != nil && s.Origin != "catalog" {
+
 			model = pgtype.Text{String: mr.Model, Valid: true}
 			if err := q.SetSuggestionModel(ctx, db.SetSuggestionModelParams{
 				ID: id, Model: model, TokensIn: int32(mr.TokensIn), TokensOut: int32(mr.TokensOut),

@@ -3,7 +3,8 @@
 {{$p := .Data.Project}}{{$i := .Data.Issue}}{{$csrf := .Session.CSRF}}
 <p class="small"><a href="/projects/{{$p.ID}}/issues">← All issues</a></p>
 {{with .Data.Issue}}
-<p class="kind">{{kindName .Kind}} <span class="badge {{.Status}}" title="{{statusHelp .Status}}">{{statusName .Status}}</span>{{if gt .RegressionCount 0}} <span class="badge open">came back {{.RegressionCount}}×</span>{{end}}</p>
+<p class="kind">{{kindName .Kind}} <span class="badge {{.Status}}" title="{{statusHelp .Status}}">{{statusName .Status}}</span>{{if gt .RegressionCount 0}} <span class="badge open">came back {{.RegressionCount}}×</span>{{end}}{{if .PromotedReason}} <span class="badge sev-high" title="{{promotedHelp .PromotedReason}}">{{promotedName .PromotedReason}}</span>{{end}}{{if triageName .Triage}} <span class="badge" title="{{triageHelp .Triage}}">{{triageName .Triage}}</span>{{end}}</p>
+{{if .PromotedReason}}<div class="flash warn"><p style="margin:0"><b>{{promotedName .PromotedReason}}.</b> {{$.Data.PromotedSummary}} It normally sits under Expected, and it is here because of that jump.</p></div>{{end}}
 <h1 style="overflow-wrap:anywhere">{{.Title}}</h1>
 {{if eq .Status "fixed"}}<div class="flash good celebrate mascot-inline">{{template "mascot" "cheer"}}<p style="margin:0"><b>Fixed!</b> This hasn't come back since your fix. Rivet is still keeping an eye on it and tells you if it returns.</p></div>{{end}}
 {{with $.Data.Perf}}
@@ -147,6 +148,14 @@
     <button type="submit" class="secondary" data-busy="Refreshing…" title="Write the explanation again with the latest data">Refresh explanation</button>
   </form>
   {{end}}
+  <form method="post" action="/projects/{{$p.ID}}/issues/{{$i.ID}}/triage">
+    <input type="hidden" name="csrf" value="{{$csrf}}">
+    {{if eq $i.Triage "real"}}
+      <button name="triage" value="expected" class="secondary" data-confirm="Call this normal behaviour?" data-confirm-text="It moves to the Expected tab and stops emailing you or being auto-fixed. If it suddenly spikes — an attack, or your app overloaded — we still tell you. Use Ignore instead to silence it for good. You can change this back." data-confirm-ok="It is normal">This is normal</button>
+    {{else}}
+      <button name="triage" value="real" class="secondary" title="Move it into Needs attention and treat it like any other bug">This is a real problem</button>
+    {{end}}
+  </form>
   <form method="post" action="/projects/{{$p.ID}}/issues/{{$i.ID}}/status">
     <input type="hidden" name="csrf" value="{{$csrf}}">
     {{if eq $i.Status "ignored"}}

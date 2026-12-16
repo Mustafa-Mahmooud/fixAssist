@@ -7,9 +7,15 @@ for update of e;
 
 -- name: UpsertIssue :one
 insert into issues (project_id, fingerprint, kind, signature, title, route,
-                    first_seen_at, last_seen_at, event_count, first_release_id, last_release_id)
+                    first_seen_at, last_seen_at, event_count, first_release_id, last_release_id,
+                    triage, triage_key, triage_at)
 values (@project_id, @fingerprint, @kind, @signature, @title, @route,
-        @seen_at, @seen_at, 1, @release_id, @release_id)
+        @seen_at, @seen_at, 1, @release_id, @release_id,
+        -- Only expected and load are ever stored. 'unknown' (the catalog
+        -- recognised nothing) and an unset value both become real, because
+        -- showing an unclassified error is the recoverable mistake.
+        case when @triage::text in ('expected', 'load') then @triage::text else 'real' end,
+        @triage_key, now())
 on conflict (project_id, fingerprint) do update set
   -- Events are grouped in parallel and can arrive out of order, so each
   -- release follows its timestamp rather than the order of grouping.
@@ -19,8 +25,26 @@ on conflict (project_id, fingerprint) do update set
   last_release_id = case when excluded.last_seen_at >= issues.last_seen_at
                          then coalesce(excluded.last_release_id, issues.last_release_id) else issues.last_release_id end,
   last_seen_at = greatest(issues.last_seen_at, excluded.last_seen_at),
-  event_count = issues.event_count + 1
-returning id, status, fixed_at, fixed_release_id, watch_since, event_count, user_count, (xmax = 0)::boolean as inserted;
+  event_count = issues.event_count + 1,
+  -- An issue's class is stable, and a later event only ever tightens it
+  -- towards 'real', so an event the catalog didn't recognise can never hide
+  -- a real bug, and one it did recognise can never be undone by a vaguer
+  -- one later.
+  --
+  -- This tests @triage, not excluded.triage: the values clause above has
+  -- already mapped anything unstorable to 'real', so excluded.triage can
+  -- never be 'unknown' and the branch would silently be dead code.
+  triage = case
+    when issues.triage_pinned then issues.triage
+    when @triage::text not in ('real', 'expected', 'load') then issues.triage
+    when issues.triage = 'real' or excluded.triage = 'real' then 'real'
+    when issues.triage = 'load' or excluded.triage = 'load' then 'load'
+    else 'expected' end,
+  triage_key = case when issues.triage_key = '' and @triage::text in ('real', 'expected', 'load')
+                    then excluded.triage_key else issues.triage_key end,
+  triage_at = now()
+returning id, status, fixed_at, fixed_release_id, watch_since, event_count, user_count,
+          triage, promoted_reason, (xmax = 0)::boolean as inserted;
 
 -- name: InsertIssueUser :execrows
 insert into issue_users (issue_id, user_hash, first_seen_at, last_seen_at)
@@ -100,3 +124,12 @@ where id = @id and received_at = @received_at;
 update issues set status = 'fixed', fixed_at = now(), fixed_release_id = @release_id,
   watch_since = coalesce((select r.first_seen_at from releases r where r.project_id = @project_id and r.release_id = @release_id), now())
 where id = @id and project_id = @project_id;
+
+-- name: RetriageIssue :exec
+-- The analyzer saw every sample and the whole ordered catalog, so its class
+-- replaces the one grouping guessed from a single event. This is what makes
+-- the catalog's ordering hold end to end: a stale refresh token and a wrong
+-- password share an error code, and only the full catalog tells them apart.
+-- A key it didn't recognise, and a class a person pinned, change nothing.
+update issues set triage = @triage, triage_key = @triage_key, triage_at = now()
+where id = @id and not triage_pinned and @triage_key::text <> '';

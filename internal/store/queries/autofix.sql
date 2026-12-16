@@ -38,6 +38,7 @@ where p.autofix_enabled
        or (p.autofix_rule = 'agent' and (p.agent_daemon_at is null or p.agent_daemon_at <= @supervisor_since)))
   and (sqlc.narg(issue_id)::bigint is null or i.id = sqlc.narg(issue_id)::bigint)
   and i.kind <> 'perf'
+  and (i.triage = 'real' or i.promoted_reason <> '')
   and i.status in ('explained', 'open')
   and i.last_seen_at > @since
   and i.impact_score >= p.autofix_impact_min

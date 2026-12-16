@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/yourname/fixassist/internal/ai"
 	"github.com/yourname/fixassist/internal/grouping"
 	"github.com/yourname/fixassist/internal/jobs"
 	"github.com/yourname/fixassist/internal/projects"
@@ -185,7 +186,7 @@ func TestRecurrenceRespectsWatchedRelease(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := grouping.GroupEvent(ctx, f.pool, eid, at, time.Now()); err != nil {
+		if _, err := grouping.GroupEvent(ctx, f.pool, eid, at, time.Now(), ai.Triage); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -219,7 +220,7 @@ func (f *fx) groupServer(fp, release string) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if _, err := grouping.GroupEvent(ctx, f.pool, eid, at, time.Now()); err != nil {
+	if _, err := grouping.GroupEvent(ctx, f.pool, eid, at, time.Now(), ai.Triage); err != nil {
 		f.t.Fatal(err)
 	}
 }

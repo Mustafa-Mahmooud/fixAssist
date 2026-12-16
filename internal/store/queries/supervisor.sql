@@ -27,7 +27,8 @@ select (p.autofix_enabled and p.autofix_rule = 'agent'
   and (select count(*) from agent_sessions s where s.project_id = p.id and s.started_at > @day_ago) < @daily_max::bigint
   and (coalesce(p.agent_news_at > coalesce((select max(s.started_at) from agent_sessions s where s.project_id = p.id), '-infinity'::timestamptz), false)
        or (coalesce((select max(s.started_at) from agent_sessions s where s.project_id = p.id), '-infinity'::timestamptz) < @idle_before
-           and exists (select 1 from issues i where i.project_id = p.id and i.status in ('explained', 'open') and i.kind <> 'perf'))))::boolean as due
+           and exists (select 1 from issues i where i.project_id = p.id and i.status in ('explained', 'open') and i.kind <> 'perf'
+                       and (i.triage = 'real' or i.promoted_reason <> '')))))::boolean as due
 from projects p
 where p.id = @project_id;
 
@@ -85,6 +86,8 @@ select i.id, i.kind, i.title, i.route, i.status, i.event_count, i.user_count,
        (select count(*) from fix_attempts a where a.issue_id = i.id and a.outcome = 'failed')::bigint as failed_attempts
 from issues i
 where i.project_id = @project_id and i.status in ('new', 'explained', 'open', 'verifying')
+  -- Expected behaviour is not the agent's to fix.
+  and (i.triage = 'real' or i.promoted_reason <> '')
 order by i.impact_score desc, i.last_seen_at desc
 limit 50;
 

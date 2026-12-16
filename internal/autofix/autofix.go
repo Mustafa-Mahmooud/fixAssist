@@ -30,6 +30,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/yourname/fixassist/internal/store/db"
+	"github.com/yourname/fixassist/internal/triage"
 	"github.com/yourname/fixassist/internal/verify"
 )
 
@@ -143,6 +144,15 @@ func Consider(ctx context.Context, pool *pgxpool.Pool, issueID int64, s db.FixSu
 	is, ok, err := fixable(ctx, q, issueID)
 	if err != nil || !ok {
 		return db.AutofixRun{}, false, err
+	}
+	// Nothing starts on its own for an error that is normal behaviour. The
+	// sweep query filters these out too, but Consider is reached straight
+	// from the analysis worker after every explanation, so the gate has to
+	// be here as well. A promoted issue is fair game: the app really is
+	// overloaded. The founder's own "Auto-fix this" button (Start) is
+	// deliberately not gated -- if they disagree, that is their call.
+	if is.Triage != triage.Real && is.PromotedReason == "" {
+		return db.AutofixRun{}, false, nil
 	}
 	set, err := q.ProjectAutofix(ctx, is.ProjectID)
 	if err != nil || !set.AutofixEnabled {

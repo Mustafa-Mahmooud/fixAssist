@@ -85,7 +85,11 @@
 {{define "issues_table"}}
 <div id="issues" data-live="15">
 {{if .Issues}}
+{{if eq .Tab "expected"}}
+<p class="muted small">{{.Pager.Total}} {{if eq .Pager.Total 1}}thing{{else}}things{{end}} that happen in every app: someone typed a wrong password, someone left a page while it was loading. They are counted here but do not need your attention. If one suddenly spikes — an attack, or your app overloaded — it moves into Needs attention and we email you.{{if .Pager.Multiple}} Search looks through this page.{{end}}</p>
+{{else}}
 <p class="muted small">{{.Pager.Total}} {{if eq .Pager.Total 1}}issue{{else}}issues{{end}}, the ones hurting the most people first. Click one to see what broke and how to fix it.{{if .Pager.Multiple}} Search looks through this page.{{end}}</p>
+{{end}}
 <div class="card table-wrap">
   <table class="issues">
     <thead><tr>
@@ -98,7 +102,7 @@
     {{$id := .Project.ID}}
     {{range .Issues}}
       <tr data-href="/projects/{{$id}}/issues/{{.ID}}" data-key="row{{.ID}}">
-        <td><span class="kind">{{kindName .Kind}}</span><br><a class="title" href="/projects/{{$id}}/issues/{{.ID}}">{{.Title}}</a></td>
+        <td><span class="kind">{{kindName .Kind}}</span>{{if .PromotedReason}} <span class="badge sev-high" title="{{promotedHelp .PromotedReason}}">{{promotedName .PromotedReason}}</span>{{else if triageName .Triage}} <span class="badge" title="{{triageHelp .Triage}}">{{triageName .Triage}}</span>{{end}}<br><a class="title" href="/projects/{{$id}}/issues/{{.ID}}">{{.Title}}</a></td>
         {{if eq .Kind "perf"}}
         <td class="num" data-label="people"><span class="muted" title="A slow page: measured in visits, not people">—</span></td>
         <td class="num" data-label="slow visits"><span data-key="e{{.ID}}" data-n title="Slow visits">{{.EventCount}}</span></td>
@@ -115,14 +119,17 @@
   </table>
 </div>
 {{template "pager" .Pager}}
+{{if and (eq .Tab "active") .ExpectedCount}}<p class="muted small">{{.ExpectedCount}} more {{if eq .ExpectedCount 1}}is{{else}}are{{end}} expected behaviour (wrong passwords, cancelled requests and the like). <a href="/projects/{{.Project.ID}}/issues?status=expected">See {{if eq .ExpectedCount 1}}it{{else}}them{{end}}</a></p>{{end}}
 {{else}}
-  {{if eq .Status "active"}}
+  {{if eq .Tab "active"}}
   <div class="card empty good">
     {{template "mascot" "work"}}
     <b>No open problems right now</b>
     Your visitors aren't hitting any errors. New ones appear here by themselves.
     <p class="small"><a href="/projects/{{.Project.ID}}/setup">Check the setup</a> if you expected some.</p>
   </div>
+  {{else if eq .Tab "expected"}}
+  <div class="card empty good">{{template "mascot" "work"}}<b>Nothing to ignore yet</b>Wrong passwords, cancelled requests and the like will collect here, out of your way.</div>
   {{else}}
   <div class="card empty">{{template "mascot" "work"}}Nothing here.</div>
   {{end}}

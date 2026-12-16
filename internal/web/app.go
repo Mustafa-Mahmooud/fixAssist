@@ -21,6 +21,7 @@ import (
 	"github.com/yourname/fixassist/internal/obs"
 	"github.com/yourname/fixassist/internal/projects"
 	"github.com/yourname/fixassist/internal/store/db"
+	"github.com/yourname/fixassist/internal/triage"
 	"github.com/yourname/fixassist/internal/verify"
 )
 
@@ -83,6 +84,7 @@ func (a *App) Register(mux *http.ServeMux) {
 	mux.Handle("GET /projects/{id}/issues", a.signedIn(a.issuesPage))
 	mux.Handle("GET /projects/{id}/issues/{issue}", a.signedIn(a.issuePage))
 	mux.Handle("POST /projects/{id}/issues/{issue}/status", a.signedIn(a.setIssueStatus))
+	mux.Handle("POST /projects/{id}/issues/{issue}/triage", a.signedIn(a.setIssueTriage))
 	mux.Handle("POST /projects/{id}/issues/{issue}/explain", a.signedIn(a.explainNow))
 	mux.Handle("GET /projects/{id}/alerts", a.signedIn(a.alertsPage))
 	mux.Handle("GET /projects/{id}/overview", a.signedIn(a.overviewPage))
@@ -537,38 +539,61 @@ func (a *App) setupStatus(w http.ResponseWriter, r *http.Request) {
 
 type tab struct{ Value, Label string }
 
-var issueTabs = []tab{{"active", "Needs attention"}, {"new", "New"}, {"open", "Came back"}, {"fixed", "Fixed"}, {"ignored", "Ignored"}, {"", "All"}}
+var issueTabs = []tab{{"active", "Needs attention"}, {"new", "New"}, {"open", "Came back"}, {"fixed", "Fixed"}, {"expected", "Expected"}, {"ignored", "Ignored"}, {"", "All"}}
+
+// tabFilter splits a tab into the status and the class of issue it shows.
+// Every tab but Expected shows real issues, and a promoted one counts as
+// real, so "All" and "Expected" never show the same issue twice.
+func tabFilter(tab string) (status, shown string) {
+	if tab == "expected" {
+		return "", "expected"
+	}
+	return tab, "real"
+}
 
 func (a *App) issuesPage(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.project(w, r)
 	if !ok {
 		return
 	}
-	status := r.URL.Query().Get("status")
+	tab := r.URL.Query().Get("status")
 	if _, set := r.URL.Query()["status"]; !set {
-		status = "active"
+		tab = "active"
 	}
 	valid := false
 	for _, t := range issueTabs {
-		valid = valid || t.Value == status
+		valid = valid || t.Value == tab
 	}
 	if !valid {
-		status = "active"
+		tab = "active"
 	}
+	status, shown := tabFilter(tab)
 	q := db.New(a.Pool)
-	total, err := q.CountIssues(r.Context(), db.CountIssuesParams{ProjectID: p.ID, Status: status})
+	total, err := q.CountIssues(r.Context(), db.CountIssuesParams{ProjectID: p.ID, Status: status, Shown: shown})
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
 	pg := pageOf(r, "page", int(total), IssuesPerPage, "issues", false)
-	issues, err := q.ListIssues(r.Context(), db.ListIssuesParams{ProjectID: p.ID, Status: status, Lim: pg.Limit(), Off: pg.Off()})
+	issues, err := q.ListIssues(r.Context(), db.ListIssuesParams{ProjectID: p.ID, Status: status, Shown: shown, Lim: pg.Limit(), Off: pg.Off()})
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
+	// How many are being kept out of this view, so "Needs attention" can
+	// say so. Hiding things silently is worse than the clutter it fixes:
+	// the founder should be able to see that 12 wrong passwords happened
+	// and decide for themselves that it doesn't matter.
+	var expected int64
+	if tab == "active" {
+		if expected, err = q.CountIssues(r.Context(), db.CountIssuesParams{ProjectID: p.ID, Status: "", Shown: "expected"}); err != nil {
+			a.fail(w, err)
+			return
+		}
+	}
 	a.render(w, 200, "issues", page{Title: "Issues", Session: sessionFrom(r), Data: map[string]any{
-		"Project": p, "Issues": issues, "Status": status, "Tabs": issueTabs, "Pager": pg,
+		"Project": p, "Issues": issues, "Status": status, "Tab": tab, "Tabs": issueTabs, "Pager": pg,
+		"ExpectedCount": expected,
 	}})
 }
 
@@ -622,6 +647,8 @@ func (a *App) issuePage(w http.ResponseWriter, r *http.Request) {
 		"Project": p, "Issue": is, "Samples": samples, "Spark": sparkline(counts, "events per hour, last 7 days"),
 		"Agents": projects.Agents, "Agent": p.TargetAgent,
 		"SamplesPager": samplesPg, "SamplesOpen": r.URL.Query().Has("samples"),
+		// The numbers behind a promotion, in the same words as the email.
+		"PromotedSummary": promotedSummary(is),
 	}
 	// The founder can switch the target agent on any issue (FDR); in agent
 	// mode the prompt is re-rendered, nothing is regenerated.
@@ -732,6 +759,45 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := db.New(a.Pool).SetIssueStatus(r.Context(), db.SetIssueStatusParams{ID: is.ID, ProjectID: p.ID, Status: status}); err != nil {
+		a.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/projects/"+strconv.FormatInt(p.ID, 10)+"/issues/"+strconv.FormatInt(is.ID, 10), http.StatusSeeOther)
+}
+
+// promotedSummary is the one line an issue page shows when a spike pulled an
+// expected error into the main list, in the same words as the email.
+func promotedSummary(is db.Issue) string {
+	if is.PromotedReason == "" {
+		return ""
+	}
+	base, _ := is.PromotedBaseline.Float64Value()
+	return triage.Summary(triage.Signal{LastHour: int(is.PromotedEvents), Baseline: base.Float64})
+}
+
+// setIssueTriage is the founder disagreeing with how an issue was classified:
+// "This is a real problem" on an expected one, "This is normal" on a real one.
+//
+// It pins the choice, so nothing automatic overrides it again. Without a way
+// out, a misclassification would be permanent and silent -- expected issues
+// never email, so nobody would ever find out it was wrong.
+func (a *App) setIssueTriage(w http.ResponseWriter, r *http.Request) {
+	p, ok := a.project(w, r)
+	if !ok {
+		return
+	}
+	is, ok := a.issue(w, r, p.ID)
+	if !ok {
+		return
+	}
+	class := r.PostFormValue("triage")
+	if class != triage.Real && class != triage.Expected {
+		http.Error(w, "bad triage", http.StatusBadRequest)
+		return
+	}
+	if _, err := db.New(a.Pool).PinIssueTriage(r.Context(), db.PinIssueTriageParams{
+		ID: is.ID, ProjectID: p.ID, Triage: class,
+	}); err != nil {
 		a.fail(w, err)
 		return
 	}

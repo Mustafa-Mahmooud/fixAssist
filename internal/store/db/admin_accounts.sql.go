@@ -152,7 +152,8 @@ select p.id, p.org_id, p.name, p.target_agent, p.backend, p.created_at,
   (select coalesce(sum(d.visitors), 0) from daily_overview d where d.project_id = p.id and d.day > current_date - 30)::bigint as visitors_30d,
   (select coalesce(sum(d.signups), 0) from daily_overview d where d.project_id = p.id and d.day > current_date - 30)::bigint as signups_30d,
   (select count(*) from events e where e.project_id = p.id and e.received_at > now() - interval '24 hours')::bigint as errors_24h,
-  (select count(*) from issues i where i.project_id = p.id and i.status not in ('fixed', 'ignored'))::bigint as open_issues,
+  (select count(*) from issues i where i.project_id = p.id and i.status not in ('fixed', 'ignored')
+     and (i.triage = 'real' or i.promoted_reason <> ''))::bigint as open_issues,
   (select count(*) from issues i where i.project_id = p.id and i.status = 'fixed')::bigint as fixed_issues,
   (select max(i.last_seen_at) from issues i where i.project_id = p.id)::timestamptz as last_issue_at
 from projects p order by p.org_id, p.id
@@ -420,7 +421,8 @@ select
   (select count(*) from events where received_at > now() - interval '30 days')::bigint as errors_30d,
   (select count(*) from issues where first_seen_at > now() - interval '30 days')::bigint as issues_30d,
   (select count(*) from issues where first_seen_at > now() - interval '60 days' and first_seen_at <= now() - interval '30 days')::bigint as issues_prev,
-  (select count(*) from issues where status not in ('fixed', 'ignored'))::bigint as open_issues,
+  (select count(*) from issues where status not in ('fixed', 'ignored')
+     and (triage = 'real' or promoted_reason <> ''))::bigint as open_issues,
   (select count(*) from issues where fixed_at > now() - interval '30 days')::bigint as fixed_30d,
   (select count(*) from fix_suggestions where created_at > now() - interval '30 days')::bigint as prompts_30d,
   (select count(*) from fix_feedback where outcome = 'worked' and created_at > now() - interval '30 days')::bigint as worked_30d,
@@ -485,7 +487,8 @@ const adminTopIssues = `-- name: AdminTopIssues :many
 select i.id, i.project_id, p.name as app_name, o.id as org_id, o.name as org_name, i.title, i.kind, i.status,
   i.event_count, i.user_count, i.last_seen_at
 from issues i join projects p on p.id = i.project_id join orgs o on o.id = p.org_id
-where i.status not in ('fixed', 'ignored') and ($1::bigint is null or o.id = $1)
+where i.status not in ('fixed', 'ignored') and (i.triage = 'real' or i.promoted_reason <> '')
+  and ($1::bigint is null or o.id = $1)
 order by i.impact_score desc, i.last_seen_at desc
 limit 200
 `

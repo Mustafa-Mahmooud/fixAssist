@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yourname/fixassist/internal/auth"
+	"github.com/yourname/fixassist/internal/triage"
 )
 
 //go:embed templates/*.html
@@ -170,6 +171,13 @@ var funcs = template.FuncMap{
 		}
 		return s
 	},
+	// Triage badges: what class an issue is, and why it was promoted out
+	// of Expected. The wording lives in internal/triage so the dashboard and
+	// the emails can't drift apart.
+	"triageName":    triage.Name,
+	"triageHelp":    triage.Help,
+	"promotedName":  triage.ReasonName,
+	"promotedHelp":  triage.ReasonHelp,
 	"autofixState":  autofixStateName,
 	"rollbackState": rollbackStateName,
 	// daysSince: whole days from t to now (0 for a zero time).

@@ -16,6 +16,8 @@ select id, kind, title, route, status, event_count, user_count, last_seen_at, re
 from issues
 where project_id = $1
   and ($2::boolean or status in ('new', 'explained', 'open', 'verifying'))
+  -- Expected behaviour is not the agent's to fix.
+  and (triage = 'real' or promoted_reason <> '')
 order by (status in ('new', 'explained', 'open')) desc, impact_score desc, last_seen_at desc
 limit 50
 `

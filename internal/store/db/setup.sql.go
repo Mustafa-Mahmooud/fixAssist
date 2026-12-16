@@ -96,7 +96,7 @@ func (q *Queries) DeleteRejectedOrigin(ctx context.Context, arg DeleteRejectedOr
 
 const firstIssueID = `-- name: FirstIssueID :one
 select coalesce((select i.id from issues i where i.project_id = $1 and i.kind <> 'perf'
-  order by i.impact_score desc, i.last_seen_at desc limit 1), 0)::bigint
+  and (i.triage = 'real' or i.promoted_reason <> '') order by i.impact_score desc, i.last_seen_at desc limit 1), 0)::bigint
 `
 
 // Errors only: a slowdown isn't the "first issue caught" moment of setup.
@@ -109,6 +109,7 @@ func (q *Queries) FirstIssueID(ctx context.Context, projectID int64) (int64, err
 
 const issueRank = `-- name: IssueRank :one
 select count(*)::bigint from issues where project_id = $1 and id <= $2
+  and (triage = 'real' or promoted_reason <> '')
 `
 
 type IssueRankParams struct {
@@ -116,7 +117,11 @@ type IssueRankParams struct {
 	ID        int64
 }
 
-// 1 for the project first issue, 2 for the second, ...
+// 1 for the project's first real issue, 2 for the second, ...
+//
+// Expected errors are not counted, so a project whose first arrivals are
+// wrong passwords still has all of its early-explain slots left for its
+// first actual bug.
 func (q *Queries) IssueRank(ctx context.Context, arg IssueRankParams) (int64, error) {
 	row := q.db.QueryRow(ctx, issueRank, arg.ProjectID, arg.ID)
 	var column_1 int64

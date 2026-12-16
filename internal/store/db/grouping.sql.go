@@ -206,6 +206,27 @@ func (q *Queries) ReopenIssue(ctx context.Context, arg ReopenIssueParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const retriageIssue = `-- name: RetriageIssue :exec
+update issues set triage = $1, triage_key = $2, triage_at = now()
+where id = $3 and not triage_pinned and $2::text <> ''
+`
+
+type RetriageIssueParams struct {
+	Triage    string
+	TriageKey string
+	ID        int64
+}
+
+// The analyzer saw every sample and the whole ordered catalog, so its class
+// replaces the one grouping guessed from a single event. This is what makes
+// the catalog's ordering hold end to end: a stale refresh token and a wrong
+// password share an error code, and only the full catalog tells them apart.
+// A key it didn't recognise, and a class a person pinned, change nothing.
+func (q *Queries) RetriageIssue(ctx context.Context, arg RetriageIssueParams) error {
+	_, err := q.db.Exec(ctx, retriageIssue, arg.Triage, arg.TriageKey, arg.ID)
+	return err
+}
+
 const seeRelease = `-- name: SeeRelease :exec
 insert into releases (project_id, release_id, first_seen_at, last_seen_at, event_count)
 values ($1, $2, $3, $3, 0)
@@ -323,9 +344,15 @@ func (q *Queries) TrimIssueSamples(ctx context.Context, arg TrimIssueSamplesPara
 
 const upsertIssue = `-- name: UpsertIssue :one
 insert into issues (project_id, fingerprint, kind, signature, title, route,
-                    first_seen_at, last_seen_at, event_count, first_release_id, last_release_id)
+                    first_seen_at, last_seen_at, event_count, first_release_id, last_release_id,
+                    triage, triage_key, triage_at)
 values ($1, $2, $3, $4, $5, $6,
-        $7, $7, 1, $8, $8)
+        $7, $7, 1, $8, $8,
+        -- Only expected and load are ever stored. 'unknown' (the catalog
+        -- recognised nothing) and an unset value both become real, because
+        -- showing an unclassified error is the recoverable mistake.
+        case when $9::text in ('expected', 'load') then $9::text else 'real' end,
+        $10, now())
 on conflict (project_id, fingerprint) do update set
   -- Events are grouped in parallel and can arrive out of order, so each
   -- release follows its timestamp rather than the order of grouping.
@@ -335,8 +362,26 @@ on conflict (project_id, fingerprint) do update set
   last_release_id = case when excluded.last_seen_at >= issues.last_seen_at
                          then coalesce(excluded.last_release_id, issues.last_release_id) else issues.last_release_id end,
   last_seen_at = greatest(issues.last_seen_at, excluded.last_seen_at),
-  event_count = issues.event_count + 1
-returning id, status, fixed_at, fixed_release_id, watch_since, event_count, user_count, (xmax = 0)::boolean as inserted
+  event_count = issues.event_count + 1,
+  -- An issue's class is stable, and a later event only ever tightens it
+  -- towards 'real', so an event the catalog didn't recognise can never hide
+  -- a real bug, and one it did recognise can never be undone by a vaguer
+  -- one later.
+  --
+  -- This tests @triage, not excluded.triage: the values clause above has
+  -- already mapped anything unstorable to 'real', so excluded.triage can
+  -- never be 'unknown' and the branch would silently be dead code.
+  triage = case
+    when issues.triage_pinned then issues.triage
+    when $9::text not in ('real', 'expected', 'load') then issues.triage
+    when issues.triage = 'real' or excluded.triage = 'real' then 'real'
+    when issues.triage = 'load' or excluded.triage = 'load' then 'load'
+    else 'expected' end,
+  triage_key = case when issues.triage_key = '' and $9::text in ('real', 'expected', 'load')
+                    then excluded.triage_key else issues.triage_key end,
+  triage_at = now()
+returning id, status, fixed_at, fixed_release_id, watch_since, event_count, user_count,
+          triage, promoted_reason, (xmax = 0)::boolean as inserted
 `
 
 type UpsertIssueParams struct {
@@ -348,6 +393,8 @@ type UpsertIssueParams struct {
 	Route       pgtype.Text
 	SeenAt      pgtype.Timestamptz
 	ReleaseID   pgtype.Text
+	Triage      string
+	TriageKey   string
 }
 
 type UpsertIssueRow struct {
@@ -358,6 +405,8 @@ type UpsertIssueRow struct {
 	WatchSince     pgtype.Timestamptz
 	EventCount     int64
 	UserCount      int64
+	Triage         string
+	PromotedReason string
 	Inserted       bool
 }
 
@@ -371,6 +420,8 @@ func (q *Queries) UpsertIssue(ctx context.Context, arg UpsertIssueParams) (Upser
 		arg.Route,
 		arg.SeenAt,
 		arg.ReleaseID,
+		arg.Triage,
+		arg.TriageKey,
 	)
 	var i UpsertIssueRow
 	err := row.Scan(
@@ -381,6 +432,8 @@ func (q *Queries) UpsertIssue(ctx context.Context, arg UpsertIssueParams) (Upser
 		&i.WatchSince,
 		&i.EventCount,
 		&i.UserCount,
+		&i.Triage,
+		&i.PromotedReason,
 		&i.Inserted,
 	)
 	return i, err

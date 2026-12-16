@@ -24,7 +24,8 @@ select s.route,
        coalesce(sum(s.sessions) filter (where s.device = 'mobile'), 0)::bigint as mobile_sessions,
        coalesce(sum(s.exits) filter (where s.device = 'mobile'), 0)::bigint as mobile_exits,
        (select count(*) from issues i where i.project_id = s.project_id and i.route = s.route
-          and i.status not in ('fixed', 'ignored'))::bigint as open_issues
+          and i.status not in ('fixed', 'ignored')
+          and (i.triage = 'real' or i.promoted_reason <> ''))::bigint as open_issues
 from daily_page_stats s where s.project_id = $1 and s.day between $2 and $3
 group by s.project_id, s.route order by views desc limit 1000;
 
@@ -76,6 +77,7 @@ delete from funnels where id = $1 and project_id = $2;
 -- Open issues per page, plus auth issues (for sign-up steps), for funnel overlays.
 select id, title, route, user_count, signature
 from issues where project_id = $1 and status not in ('fixed', 'ignored')
+  and (triage = 'real' or promoted_reason <> '')
 order by impact_score desc limit 200;
 
 -- Growth insights -----------------------------------------------------------
