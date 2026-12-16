@@ -85,6 +85,7 @@ Design: the founding FDR "AI Fix Assistant — Go Monolith" (2026-11-22). Build 
 | [docs/speed.md](docs/speed.md) | Core Web Vitals and slow-page issues |
 | [docs/server-errors.md](docs/server-errors.md) | Server-side errors |
 | [docs/catalog.md](docs/catalog.md) | The known-error catalog behind the explanations |
+| [docs/triage.md](docs/triage.md) | Expected errors vs. real ones, and spotting attacks and overload |
 | [docs/model.md](docs/model.md) | The optional self-hosted model for unknown errors |
 | [docs/deploy-free.md](docs/deploy-free.md), [docs/deploy.md](docs/deploy.md) | Deploying |
 
@@ -99,6 +100,7 @@ internal/normalize/            message/URL/filename normalization, fingerprints,
 internal/normalize/bodyparse/  PostgREST, Supabase Auth, Firebase, generic JSON, raw
 internal/projects/             orgs, projects, DSN keys, key cache, rate + monthly limits
 internal/grouping/             issue upsert, users, hourly counts, samples, releases, regressions, impact
+internal/triage/               expected vs. real errors, attack and overload promotion, their wording
 internal/perf/                 Core Web Vitals rollups and slow-page issues
 internal/verify/               fix feedback (explicit + implicit), the quick check, verification rules
 internal/ai/                   issue context, error catalog, fix prompts, knowledge base, optional model

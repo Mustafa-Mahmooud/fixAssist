@@ -108,8 +108,13 @@ func (a *App) adminPage(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	outcomes, outcomesPg := pageSlice(r, "outcomes", outcomes, RowsPerPage, "outcomes", false)
+	codes, codesPg := pageSlice(r, "codes", codes, SummaryPerPage, "apps", false)
+	queues, queuesPg := pageSlice(r, "queues", queues, SummaryPerPage, "queues", false)
+	lags, lagsPg := pageSlice(r, "lags", lags, SummaryPerPage, "queues", false)
 	a.render(w, 200, "admin", page{Title: "Admin", Session: sessionFrom(r), Data: map[string]any{
 		"Projects": projects, "Queues": queues, "Lags": lags, "Outcomes": outcomes, "Overall": overall, "Codes": codes,
+		"OutcomesPager": outcomesPg, "CodesPager": codesPg, "QueuesPager": queuesPg, "LagsPager": lagsPg,
 		"Quarantined": quarantined, "AppsPager": appsPg, "QuarantinedPager": quarPg, "Autonomy": autonomy,
 	}})
 }

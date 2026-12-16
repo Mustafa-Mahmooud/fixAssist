@@ -23,6 +23,7 @@
   </div>
   {{end}}
 </div>
+{{template "pager" .Data.ProjectsPager}}
 {{end}}
 <h2 id="add-app">{{if .Data.Projects}}Add another app{{else}}Connect your first app{{end}}</h2>
 {{template "new_project_form" .}}

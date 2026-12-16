@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/yourname/fixassist/internal/agentapi"
+	"github.com/yourname/fixassist/internal/ai"
 	"github.com/yourname/fixassist/internal/grouping"
 	"github.com/yourname/fixassist/internal/ingest"
 	"github.com/yourname/fixassist/internal/jobs"
@@ -154,7 +155,7 @@ func (f *fx) storeEvent(projectID int64, fixture string) int64 {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	res, err := grouping.GroupEvent(ctx, f.pool, id, at, time.Now())
+	res, err := grouping.GroupEvent(ctx, f.pool, id, at, time.Now(), ai.Triage)
 	if err != nil {
 		f.t.Fatal(err)
 	}

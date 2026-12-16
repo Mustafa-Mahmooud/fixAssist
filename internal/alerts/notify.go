@@ -15,6 +15,7 @@ import (
 
 	"github.com/yourname/fixassist/internal/analytics"
 	"github.com/yourname/fixassist/internal/store/db"
+	"github.com/yourname/fixassist/internal/triage"
 )
 
 // FDR alert rules.
@@ -85,6 +86,7 @@ const (
 	SkipAlreadyToday InstantResult = "already_today"
 	SkipDailyCap     InstantResult = "daily_cap"
 	SkipIgnored      InstantResult = "ignored"
+	SkipExpected     InstantResult = "expected"
 )
 
 // CheckInstant applies the FDR instant-alert rules to one issue.
@@ -96,6 +98,14 @@ func (n *Notifier) CheckInstant(ctx context.Context, issueID int64) (InstantResu
 	}
 	if is.Status == "ignored" || is.Status == "fixed" {
 		return SkipIgnored, nil
+	}
+	// Expected behaviour never emails, however high its impact. One
+	// mistyped password on /login already scores 3 (one person x the
+	// key-page weight), which is InstantMinImpact, so without this the
+	// founder gets mail about their own visitors' typos. A spike promotes
+	// the issue first (the triage sweep), and CheckPromoted sends that.
+	if is.Triage != triage.Real && is.PromotedReason == "" {
+		return SkipExpected, nil
 	}
 	s, err := q.LatestSuggestion(ctx, issueID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -153,18 +163,28 @@ func (n *Notifier) CheckInstant(ctx context.Context, issueID int64) (InstantResu
 		e.Buttons = append(e.Buttons, Button{"It worked", n.FeedbackLink(s.ID, "worked")}, Button{"Didn't work", n.FeedbackLink(s.ID, "failed")})
 		e.Note = "Tried the fix? Tell us with the buttons above so we can learn what works."
 	}
-	html := RenderHTML(e)
-	// Check the daily cap and store the alert atomically per project:
-	// concurrent alert checks would otherwise both see "2 sent today" and
-	// both send. Email goes out after commit.
+	return n.sendCapped(ctx, q, is.ProjectID, is.ID, today, subject, b.String(), RenderHTML(e))
+}
+
+// sendCapped stores one instant alert and emails it, within the project's
+// daily cap. The cap check and the insert share a transaction and a
+// per-project advisory lock, because two alert checks running at once
+// would otherwise both read "2 sent today" and both send. Email goes out
+// after the commit.
+//
+// Promotions deliberately use the same 'instant' kind as new issues: a
+// separate kind would not be counted by CountInstantAlertsToday and would
+// silently escape MaxInstantPerProject, and this way the unique index on
+// (issue_id, day) also makes the sweep idempotent across its runs.
+func (n *Notifier) sendCapped(ctx context.Context, q *db.Queries, projectID, issueID int64, today time.Time, subject, body, html string) (InstantResult, error) {
 	var id int64
 	var capped, created bool
-	err = pgx.BeginFunc(ctx, n.Pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, n.Pool, func(tx pgx.Tx) error {
 		tq := db.New(tx)
-		if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock($1, $2)", instantCapLock, int32(is.ProjectID)); err != nil {
+		if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock($1, $2)", instantCapLock, int32(projectID)); err != nil {
 			return err
 		}
-		sent, err := tq.CountInstantAlertsToday(ctx, db.CountInstantAlertsTodayParams{ProjectID: is.ProjectID, Day: date(today)})
+		sent, err := tq.CountInstantAlertsToday(ctx, db.CountInstantAlertsTodayParams{ProjectID: projectID, Day: date(today)})
 		if err != nil {
 			return err
 		}
@@ -172,7 +192,7 @@ func (n *Notifier) CheckInstant(ctx context.Context, issueID int64) (InstantResu
 			capped = true
 			return nil
 		}
-		id, created, err = insertAlert(ctx, tq, is.ProjectID, pgtype.Int8{Int64: is.ID, Valid: true}, "instant", today, subject, b.String())
+		id, created, err = insertAlert(ctx, tq, projectID, pgtype.Int8{Int64: issueID, Valid: true}, "instant", today, subject, body)
 		return err
 	})
 	switch {
@@ -183,7 +203,7 @@ func (n *Notifier) CheckInstant(ctx context.Context, issueID int64) (InstantResu
 	case !created:
 		return SkipAlreadyToday, nil
 	}
-	return SentInstant, n.deliver(ctx, q, id, is.ProjectID, "instant", subject, b.String(), html)
+	return SentInstant, n.deliver(ctx, q, id, projectID, "instant", subject, body, html)
 }
 
 // instantCapLock namespaces the per-project advisory lock for the daily cap.

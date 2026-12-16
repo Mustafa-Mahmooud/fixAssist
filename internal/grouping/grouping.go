@@ -18,6 +18,7 @@ import (
 	"github.com/yourname/fixassist/internal/ingest"
 	"github.com/yourname/fixassist/internal/normalize"
 	"github.com/yourname/fixassist/internal/store/db"
+	"github.com/yourname/fixassist/internal/triage"
 	"github.com/yourname/fixassist/internal/verify"
 )
 
@@ -137,9 +138,16 @@ func ts(t time.Time) pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: t, Valid: true}
 }
 
+// Triage classifies one stored event as expected, load or real, so an error
+// that is normal behaviour (a visitor typing a wrong password) can be counted
+// without being put in front of the founder. jobs passes ai.Triage: grouping
+// must not import ai, because ai imports grouping, the same way alerts takes
+// a PromptFor. A nil Triage leaves every issue real.
+type Triage func(kind string, payload []byte) (class, key string)
+
 // GroupEvent groups one stored event in a single transaction. The event row
 // is locked and grouped_at checked first, so a retried job never counts twice.
-func GroupEvent(ctx context.Context, pool *pgxpool.Pool, eventID int64, receivedAt time.Time, now time.Time) (Result, error) {
+func GroupEvent(ctx context.Context, pool *pgxpool.Pool, eventID int64, receivedAt time.Time, now time.Time, tri Triage) (Result, error) {
 	var res Result
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		res = Result{}
@@ -160,9 +168,15 @@ func GroupEvent(ctx context.Context, pool *pgxpool.Pool, eventID int64, received
 		release := ev.ReleaseID.String
 		title, sig := Describe(ev.Kind, ev.Payload, normalize.Tags{Platform: ev.TargetAgent, Stack: ev.Backend})
 
+		class, tkey := triage.Unknown, ""
+		if tri != nil {
+			class, tkey = tri(ev.Kind, ev.Payload)
+		}
+
 		issue, err := q.UpsertIssue(ctx, db.UpsertIssueParams{
 			ProjectID: ev.ProjectID, Fingerprint: ev.Fingerprint, Kind: ev.Kind,
 			Signature: sig, Title: title, Route: ev.Route, SeenAt: ts(seen), ReleaseID: text(release),
+			Triage: class, TriageKey: tkey,
 		})
 		if err != nil {
 			return err
@@ -258,7 +272,13 @@ func GroupEvent(ctx context.Context, pool *pgxpool.Pool, eventID int64, received
 		before := issue.EventCount-1 >= AnalyzeMinEvents || (userCount-boolInt(res.NewUser)) >= AnalyzeMinUsers
 		after := issue.EventCount >= AnalyzeMinEvents || userCount >= AnalyzeMinUsers
 		res.ReachedAnalyze = after && !before
-		if res.NewIssue || res.ReachedAnalyze {
+		// Expected errors don't get the early-explain treatment: a project
+		// whose first three issues are wrong passwords would spend the whole
+		// budget on them and leave its first real bug waiting for the
+		// two-people threshold. They are still explained normally, which is
+		// what gives the Expected tab "People typed a wrong email or
+		// password" instead of the raw request line.
+		if (res.NewIssue || res.ReachedAnalyze) && issue.Triage == triage.Real {
 			// Early: the issue is one of the project's first ones. A new
 			// one is explained now; an old one crossing the threshold
 			// already was, so it isn't explained twice.

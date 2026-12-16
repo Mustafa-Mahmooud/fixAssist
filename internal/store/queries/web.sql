@@ -49,11 +49,13 @@ select p.id, p.name, p.target_agent, p.backend, p.created_at,
        coalesce((select k.public_key from project_keys k
                  where k.project_id = p.id and k.revoked_at is null
                  order by k.created_at desc limit 1), '')::text as public_key,
-       (select count(*) from issues i where i.project_id = p.id and i.status not in ('fixed', 'ignored'))::bigint as open_issues,
+       (select count(*) from issues i where i.project_id = p.id and i.status not in ('fixed', 'ignored')
+        and (i.triage = 'real' or i.promoted_reason <> ''))::bigint as open_issues,
        -- For the "N days with no new errors" milestone: when the latest issue
        -- first appeared (else when the app was added), and whether it had
        -- visitors in the last day (a quiet app with no traffic isn't a win).
-       coalesce((select max(i.first_seen_at) from issues i where i.project_id = p.id), p.created_at)::timestamptz as calm_since,
+       coalesce((select max(i.first_seen_at) from issues i where i.project_id = p.id
+                 and (i.triage = 'real' or i.promoted_reason <> '')), p.created_at)::timestamptz as calm_since,
        exists(select 1 from pageviews v where v.project_id = p.id and v.ts > now() - interval '1 day') as visited_today
 from projects p where p.org_id = $1 order by p.id;
 
@@ -78,13 +80,30 @@ select
 
 -- name: ListIssues :many
 select id, kind, title, route, status, first_seen_at, last_seen_at, event_count, user_count,
-       impact_score, last_release_id, regression_count
+       impact_score, last_release_id, regression_count, triage, promoted_reason
 from issues
 where project_id = @project_id
   and (@status::text = '' or status = @status::text
        or (@status::text = 'active' and status not in ('fixed', 'ignored')))
-order by impact_score desc, last_seen_at desc
-limit 200;
+  -- Which class this tab shows. 'real' is every tab but Expected, and a
+  -- promoted issue counts as real, so it appears in exactly one place.
+  and (@shown::text = ''
+       or (@shown::text = 'real' and (triage = 'real' or promoted_reason <> ''))
+       or (@shown::text = 'expected' and triage <> 'real' and promoted_reason = ''))
+order by impact_score desc, last_seen_at desc, id desc
+limit @lim offset @off;
+
+-- name: CountIssues :one
+-- The issues ListIssues pages through.
+select count(*)::bigint from issues
+where project_id = @project_id
+  and (@status::text = '' or status = @status::text
+       or (@status::text = 'active' and status not in ('fixed', 'ignored')))
+  -- Which class this tab shows. 'real' is every tab but Expected, and a
+  -- promoted issue counts as real, so it appears in exactly one place.
+  and (@shown::text = ''
+       or (@shown::text = 'real' and (triage = 'real' or promoted_reason <> ''))
+       or (@shown::text = 'expected' and triage <> 'real' and promoted_reason = ''));
 
 -- name: GetIssue :one
 select * from issues where id = $1 and project_id = $2;
@@ -113,7 +132,8 @@ select
   exists (select 1 from events e where e.project_id = p.id and e.kind = 'server')::boolean as server_errors,
   exists (select 1 from project_github g where g.project_id = p.id and g.repo_full_name is not null)::boolean as code_connected,
   exists (select 1 from agent_tokens t where t.project_id = p.id and t.revoked_at is null)::boolean as agent_connected,
-  coalesce((select i.id from issues i where i.project_id = p.id and i.kind <> 'perf' order by i.impact_score desc, i.last_seen_at desc limit 1), 0)::bigint as first_issue_id
+  coalesce((select i.id from issues i where i.project_id = p.id and i.kind <> 'perf'
+            and (i.triage = 'real' or i.promoted_reason <> '') order by i.impact_score desc, i.last_seen_at desc limit 1), 0)::bigint as first_issue_id
 from projects p where p.id = $1;
 
 -- name: DismissOnboarding :exec

@@ -178,8 +178,15 @@ func (a *App) adminAccount(w http.ResponseWriter, r *http.Request) {
 		su30 += p.Signups30d
 		fixed += p.FixedIssues
 	}
+	// Totals above count every app; the lists come a page at a time.
+	view := *acc
+	var membersPg, appsPg, issuesPg pager
+	view.Members, membersPg = pageSlice(r, "people", acc.Members, RowsPerPage, "people", false)
+	view.Projects, appsPg = pageSlice(r, "apps", acc.Projects, RowsPerPage, "apps", false)
+	issues, issuesPg = pageSlice(r, "issues", issues, RowsPerPage, "issues", false)
 	a.render(w, 200, "admin_account", page{Title: "Account", Session: sessionFrom(r), Data: map[string]any{
-		"Account": acc, "Issues": issues, "Stages": stages,
+		"Account": &view, "Issues": issues, "Stages": stages,
+		"MembersPager": membersPg, "AppsPager": appsPg, "IssuesPager": issuesPg,
 		"Visitors30d": v30, "Signups30d": su30, "Fixed": fixed,
 		"VisitorsChart": barChart("Their visitors per day", days, visitors, countFmt("visitors")),
 		"ErrorsChart":   barChart("Errors caught per day", days, errs, countFmt("errors")),
@@ -268,10 +275,7 @@ func (a *App) adminGrowth(w http.ResponseWriter, r *http.Request) {
 		funnel = append(funnel, f)
 	}
 
-	recent := list
-	if len(recent) > 15 {
-		recent = recent[:15] // newest first
-	}
+	recent := list // newest first, paged below
 	costs := make([]costRow, 0, len(list))
 	for _, v := range list {
 		if v.AiCostUsd > 0 {
@@ -279,9 +283,6 @@ func (a *App) adminGrowth(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sort.Slice(costs, func(i, j int) bool { return costs[i].Cost > costs[j].Cost })
-	if len(costs) > 10 {
-		costs = costs[:10]
-	}
 
 	var days []pgtype.Date
 	cols := map[string][]float64{}
@@ -313,6 +314,12 @@ func (a *App) adminGrowth(w http.ResponseWriter, r *http.Request) {
 	if t.LiveApps7d > 0 {
 		costPerApp = fmt.Sprintf("$%.4f", t.AiCost30d/float64(t.LiveApps7d))
 	}
+	recent, recentPg := pageSlice(r, "newest", recent, RowsPerPage, "newest", true)
+	issues, issuesPg := pageSlice(r, "issues", issues, RowsPerPage, "top-issues", false)
+	kinds, kindsPg := pageSlice(r, "kinds", kinds, SummaryPerPage, "kinds", false)
+	builders, buildersPg := pageSlice(r, "builders", builders, SummaryPerPage, "builders", false)
+	models, modelsPg := pageSlice(r, "models", models, SummaryPerPage, "models", false)
+	costs, costsPg := pageSlice(r, "costs", costs, SummaryPerPage, "costs", false)
 	a.render(w, 200, "admin_growth", page{Title: "Growth", Session: sessionFrom(r), Data: map[string]any{
 		"T": t, "Worked": worked, "CostPerApp": costPerApp,
 		"AccountsTrend": trend(float64(t.Accounts30d), float64(t.AccountsPrev)),
@@ -322,6 +329,7 @@ func (a *App) adminGrowth(w http.ResponseWriter, r *http.Request) {
 		"Stickiness":    percent(t.ActiveUsers7d, t.ActiveUsers30d),
 		"Funnel":        funnel, "Recent": recent, "Charts": charts, "SetupSteps": setupSteps, "Nudges": nudges, "SetupApps": len(setupRows),
 		"Issues": issues, "Kinds": kinds, "Builders": builders, "Models": models, "Costs": costs,
+		"RecentPager": recentPg, "IssuesPager": issuesPg, "KindsPager": kindsPg, "BuildersPager": buildersPg, "ModelsPager": modelsPg, "CostsPager": costsPg,
 	}})
 }
 

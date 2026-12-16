@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/yourname/fixassist/internal/ai"
 	"github.com/yourname/fixassist/internal/grouping"
 	"github.com/yourname/fixassist/internal/ingest"
 	"github.com/yourname/fixassist/internal/jobs"
@@ -235,7 +236,7 @@ func TestGroupingIdempotentAndRegression(t *testing.T) {
 	var id int64
 	var at time.Time
 	_ = f.pool.QueryRow(ctx, "select id, received_at from events limit 1").Scan(&id, &at)
-	res, err := grouping.GroupEvent(ctx, f.pool, id, at, time.Now())
+	res, err := grouping.GroupEvent(ctx, f.pool, id, at, time.Now(), ai.Triage)
 	if err != nil || !res.Skipped {
 		t.Fatalf("regroup: %+v %v", res, err)
 	}

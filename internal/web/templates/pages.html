@@ -4,7 +4,7 @@
 <div id="pages-live" data-live="60">
 <div class="toolbar">
   <h2 style="margin:0">Pages</h2>
-  <span class="muted small">Click a column title to sort. How fast pages feel: <a href="/projects/{{.Data.Project.ID}}/speed">Speed</a>.</span>
+  <span class="muted small">Click a column title to sort{{if .Data.PagesPager.Multiple}} (this page){{end}}. How fast pages feel: <a href="/projects/{{.Data.Project.ID}}/speed">Speed</a>.</span>
 </div>
 <div class="card table-wrap" id="pages-table">
   <table>
@@ -33,9 +33,10 @@
     </tbody>
   </table>
 </div>
+{{template "pager" .Data.PagesPager}}
 <div class="grid-2">
   <div class="card table-wrap">
-    <h2>Most-clicked buttons and links</h2>
+    <h2 id="clicks">Most-clicked buttons and links</h2>
     <table>
       <thead><tr><th>Label</th><th>Page</th><th class="num">Clicks</th></tr></thead>
       <tbody>
@@ -43,9 +44,10 @@
       {{else}}<tr><td colspan="3" class="muted">No clicks yet.</td></tr>{{end}}
       </tbody>
     </table>
+    {{template "pager" .Data.ClicksPager}}
   </div>
   <div class="card table-wrap">
-    <h2>Your events</h2>
+    <h2 id="events">Your events</h2>
     <table>
       <thead><tr><th>Event</th><th class="num">Times</th><th class="num">Visitors</th></tr></thead>
       <tbody>
@@ -53,6 +55,7 @@
       {{else}}<tr><td colspan="3" class="muted">Track your own moments, like "video played", with <code>fix.track("name")</code>. Ask your AI builder to add it where you need it.</td></tr>{{end}}
       </tbody>
     </table>
+    {{template "pager" .Data.EventsPager}}
   </div>
 </div>
 </div>

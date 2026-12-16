@@ -117,3 +117,25 @@ func (AutofixSweep) Kind() string { return "autofix_sweep" }
 func (AutofixSweep) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{Queue: QueueAlerts, UniqueOpts: river.UniqueOpts{ByPeriod: time.Minute}}
 }
+
+// TriageBackfill classifies issues created before triage existed, a batch at a
+// time (hourly). It drains to nothing and then costs one empty query an hour,
+// and it also picks up anything a later migration leaves unclassified.
+type TriageBackfill struct{}
+
+func (TriageBackfill) Kind() string { return "triage_backfill" }
+
+func (TriageBackfill) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: QueueMaintenance, UniqueOpts: river.UniqueOpts{ByPeriod: 30 * time.Minute}}
+}
+
+// TriageSweep promotes expected errors that spiked -- credential stuffing, a
+// rate limit, an overloaded app -- into the main list and the emails, and
+// returns them once they go quiet (every 10 minutes).
+type TriageSweep struct{}
+
+func (TriageSweep) Kind() string { return "triage_sweep" }
+
+func (TriageSweep) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: QueueAlerts, UniqueOpts: river.UniqueOpts{ByPeriod: 5 * time.Minute}}
+}

@@ -21,6 +21,7 @@ import (
 	"github.com/yourname/fixassist/internal/obs"
 	"github.com/yourname/fixassist/internal/projects"
 	"github.com/yourname/fixassist/internal/store/db"
+	"github.com/yourname/fixassist/internal/triage"
 	"github.com/yourname/fixassist/internal/verify"
 )
 
@@ -83,6 +84,7 @@ func (a *App) Register(mux *http.ServeMux) {
 	mux.Handle("GET /projects/{id}/issues", a.signedIn(a.issuesPage))
 	mux.Handle("GET /projects/{id}/issues/{issue}", a.signedIn(a.issuePage))
 	mux.Handle("POST /projects/{id}/issues/{issue}/status", a.signedIn(a.setIssueStatus))
+	mux.Handle("POST /projects/{id}/issues/{issue}/triage", a.signedIn(a.setIssueTriage))
 	mux.Handle("POST /projects/{id}/issues/{issue}/explain", a.signedIn(a.explainNow))
 	mux.Handle("GET /projects/{id}/alerts", a.signedIn(a.alertsPage))
 	mux.Handle("GET /projects/{id}/overview", a.signedIn(a.overviewPage))
@@ -284,8 +286,9 @@ func (a *App) renderProjects(w http.ResponseWriter, r *http.Request, status int,
 	if len(list) == 0 {
 		name, title = "welcome", "Welcome" // first visit: what this is, then the first app
 	}
+	shown, pg := pageSlice(r, "page", list, ProjectsPerPage, "project-list", false)
 	a.render(w, status, name, page{Title: title, Session: s, Error: errMsg, Data: map[string]any{
-		"Projects": list, "Agents": projects.Agents, "Form": r.PostForm,
+		"Projects": shown, "ProjectsPager": pg, "Agents": projects.Agents, "Form": r.PostForm,
 	}})
 }
 
@@ -380,17 +383,18 @@ func (a *App) fail(w http.ResponseWriter, err error) {
 // --- setup ----------------------------------------------------------------
 
 type setupStatus struct {
-	ProjectID    int64
-	CSRF         string
-	Events       int64 // errors from the browser and the server
-	ServerEvents int64
-	PageViews    int64
-	Connected    bool
-	LastEventAt  time.Time
-	FirstIssueID int64          // 0 until the first issue
-	TestURL      string         // opens the site with ?fixassist-test
-	Rejected     []RejectedSite // addresses whose visits were refused
-	OfferGitHub  bool           // connected, GitHub App on, no repository yet
+	ProjectID     int64
+	CSRF          string
+	Events        int64 // errors from the browser and the server
+	ServerEvents  int64
+	PageViews     int64
+	Connected     bool
+	LastEventAt   time.Time
+	FirstIssueID  int64          // 0 until the first issue
+	TestURL       string         // opens the site with ?fixassist-test
+	Rejected      []RejectedSite // addresses whose visits were refused
+	RejectedPager pager          // the page of Rejected shown (it keeps its page while polling)
+	OfferGitHub   bool           // connected, GitHub App on, no repository yet
 }
 
 func (a *App) status(r *http.Request, p db.GetOrgProjectRow) (setupStatus, error) {
@@ -400,7 +404,11 @@ func (a *App) status(r *http.Request, p db.GetOrgProjectRow) (setupStatus, error
 	}
 	out := setupStatus{ProjectID: p.ID, CSRF: sessionFrom(r).CSRF, Events: st.Events, ServerEvents: st.ServerEvents, PageViews: st.PageViews,
 		Connected: st.Events+st.PageViews > 0, LastEventAt: st.LastEventAt.Time}
-	return out, a.setupExtras(r.Context(), p, &out)
+	if err := a.setupExtras(r.Context(), p, &out); err != nil {
+		return out, err
+	}
+	out.Rejected, out.RejectedPager = pageSlice(r, "domains", out.Rejected, SummaryPerPage, "setup-status", false)
+	return out, nil
 }
 
 func (a *App) setupPage(w http.ResponseWriter, r *http.Request) {
@@ -438,6 +446,7 @@ func (a *App) renderSetup(w http.ResponseWriter, r *http.Request, p db.GetOrgPro
 		a.fail(w, err)
 		return
 	}
+	shownTokens, tokensPg := pageSlice(r, "tokens", tokens, SummaryPerPage, "agent-tokens", true)
 	shown := newToken
 	if shown == "" {
 		shown = "<your agent token>"
@@ -456,7 +465,7 @@ func (a *App) renderSetup(w http.ResponseWriter, r *http.Request, p db.GetOrgPro
 		"Project": p, "ScriptTag": tag, "Prompt": InstallPrompt(p.TargetAgent, tag), "Status": st,
 		"GitHub": a.githubStatus(r, p.ID),
 		"DSN":    dsn, "ServerPrompt": ServerPrompt(dsn), "ServerSnippets": ServerSnippets(dsn),
-		"AgentTokens": tokens, "NewToken": newToken, "MCPURL": mcpURL,
+		"AgentTokens": shownTokens, "TokensPager": tokensPg, "NewToken": newToken, "MCPURL": mcpURL,
 		"AgentSetups": AgentSetups(mcpURL, shown), "LoopPrompt": LoopPrompt(), "MaxAttempts": verify.MaxAttempts,
 	}})
 }
@@ -530,31 +539,61 @@ func (a *App) setupStatus(w http.ResponseWriter, r *http.Request) {
 
 type tab struct{ Value, Label string }
 
-var issueTabs = []tab{{"active", "Needs attention"}, {"new", "New"}, {"open", "Came back"}, {"fixed", "Fixed"}, {"ignored", "Ignored"}, {"", "All"}}
+var issueTabs = []tab{{"active", "Needs attention"}, {"new", "New"}, {"open", "Came back"}, {"fixed", "Fixed"}, {"expected", "Expected"}, {"ignored", "Ignored"}, {"", "All"}}
+
+// tabFilter splits a tab into the status and the class of issue it shows.
+// Every tab but Expected shows real issues, and a promoted one counts as
+// real, so "All" and "Expected" never show the same issue twice.
+func tabFilter(tab string) (status, shown string) {
+	if tab == "expected" {
+		return "", "expected"
+	}
+	return tab, "real"
+}
 
 func (a *App) issuesPage(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.project(w, r)
 	if !ok {
 		return
 	}
-	status := r.URL.Query().Get("status")
+	tab := r.URL.Query().Get("status")
 	if _, set := r.URL.Query()["status"]; !set {
-		status = "active"
+		tab = "active"
 	}
 	valid := false
 	for _, t := range issueTabs {
-		valid = valid || t.Value == status
+		valid = valid || t.Value == tab
 	}
 	if !valid {
-		status = "active"
+		tab = "active"
 	}
-	issues, err := db.New(a.Pool).ListIssues(r.Context(), db.ListIssuesParams{ProjectID: p.ID, Status: status})
+	status, shown := tabFilter(tab)
+	q := db.New(a.Pool)
+	total, err := q.CountIssues(r.Context(), db.CountIssuesParams{ProjectID: p.ID, Status: status, Shown: shown})
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
+	pg := pageOf(r, "page", int(total), IssuesPerPage, "issues", false)
+	issues, err := q.ListIssues(r.Context(), db.ListIssuesParams{ProjectID: p.ID, Status: status, Shown: shown, Lim: pg.Limit(), Off: pg.Off()})
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	// How many are being kept out of this view, so "Needs attention" can
+	// say so. Hiding things silently is worse than the clutter it fixes:
+	// the founder should be able to see that 12 wrong passwords happened
+	// and decide for themselves that it doesn't matter.
+	var expected int64
+	if tab == "active" {
+		if expected, err = q.CountIssues(r.Context(), db.CountIssuesParams{ProjectID: p.ID, Status: "", Shown: "expected"}); err != nil {
+			a.fail(w, err)
+			return
+		}
+	}
 	a.render(w, 200, "issues", page{Title: "Issues", Session: sessionFrom(r), Data: map[string]any{
-		"Project": p, "Issues": issues, "Status": status, "Tabs": issueTabs,
+		"Project": p, "Issues": issues, "Status": status, "Tab": tab, "Tabs": issueTabs, "Pager": pg,
+		"ExpectedCount": expected,
 	}})
 }
 
@@ -598,14 +637,18 @@ func (a *App) issuePage(w http.ResponseWriter, r *http.Request) {
 			counts[i] = int(h.Events)
 		}
 	}
-	samples, err := q.IssueSamples(r.Context(), db.IssueSamplesParams{IssueID: is.ID, Limit: 5})
+	samples, err := q.IssueSamples(r.Context(), db.IssueSamplesParams{IssueID: is.ID, Limit: MaxSamples})
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
+	samples, samplesPg := pageSlice(r, "samples", samples, SamplesPerPage, "samples", true)
 	data := map[string]any{
 		"Project": p, "Issue": is, "Samples": samples, "Spark": sparkline(counts, "events per hour, last 7 days"),
 		"Agents": projects.Agents, "Agent": p.TargetAgent,
+		"SamplesPager": samplesPg, "SamplesOpen": r.URL.Query().Has("samples"),
+		// The numbers behind a promotion, in the same words as the email.
+		"PromotedSummary": promotedSummary(is),
 	}
 	// The founder can switch the target agent on any issue (FDR); in agent
 	// mode the prompt is re-rendered, nothing is regenerated.
@@ -617,13 +660,13 @@ func (a *App) issuePage(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
-	data["Feedback"] = fb
+	data["Feedback"], data["FeedbackPager"] = pageSlice(r, "answers", fb, SummaryPerPage, "answers", true)
 	attempts, err := q.FixAttempts(r.Context(), is.ID)
 	if err != nil {
 		a.fail(w, err)
 		return
 	}
-	data["Attempts"] = attempts
+	data["Attempts"], data["AttemptsPager"] = pageSlice(r, "attempts", attempts, SummaryPerPage, "attempts", false)
 	if data["Autofix"], err = a.autofixIssue(r.Context(), p.ID, is.ID); err != nil {
 		a.fail(w, err)
 		return
@@ -716,6 +759,45 @@ func (a *App) setIssueStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := db.New(a.Pool).SetIssueStatus(r.Context(), db.SetIssueStatusParams{ID: is.ID, ProjectID: p.ID, Status: status}); err != nil {
+		a.fail(w, err)
+		return
+	}
+	http.Redirect(w, r, "/projects/"+strconv.FormatInt(p.ID, 10)+"/issues/"+strconv.FormatInt(is.ID, 10), http.StatusSeeOther)
+}
+
+// promotedSummary is the one line an issue page shows when a spike pulled an
+// expected error into the main list, in the same words as the email.
+func promotedSummary(is db.Issue) string {
+	if is.PromotedReason == "" {
+		return ""
+	}
+	base, _ := is.PromotedBaseline.Float64Value()
+	return triage.Summary(triage.Signal{LastHour: int(is.PromotedEvents), Baseline: base.Float64})
+}
+
+// setIssueTriage is the founder disagreeing with how an issue was classified:
+// "This is a real problem" on an expected one, "This is normal" on a real one.
+//
+// It pins the choice, so nothing automatic overrides it again. Without a way
+// out, a misclassification would be permanent and silent -- expected issues
+// never email, so nobody would ever find out it was wrong.
+func (a *App) setIssueTriage(w http.ResponseWriter, r *http.Request) {
+	p, ok := a.project(w, r)
+	if !ok {
+		return
+	}
+	is, ok := a.issue(w, r, p.ID)
+	if !ok {
+		return
+	}
+	class := r.PostFormValue("triage")
+	if class != triage.Real && class != triage.Expected {
+		http.Error(w, "bad triage", http.StatusBadRequest)
+		return
+	}
+	if _, err := db.New(a.Pool).PinIssueTriage(r.Context(), db.PinIssueTriageParams{
+		ID: is.ID, ProjectID: p.ID, Triage: class,
+	}); err != nil {
 		a.fail(w, err)
 		return
 	}

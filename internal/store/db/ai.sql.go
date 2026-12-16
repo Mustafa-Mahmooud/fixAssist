@@ -73,6 +73,7 @@ select i.id, i.title, i.user_count, i.event_count, i.route, i.status, i.kind,
        (select s.severity from fix_suggestions s where s.issue_id = i.id order by s.created_at desc limit 1)::text as severity
 from issues i
 where i.project_id = $1 and i.first_seen_at >= $2 and i.status <> 'ignored'
+  and (i.triage = 'real' or i.promoted_reason <> '')
 order by i.impact_score desc, i.last_seen_at desc limit 20
 `
 
@@ -123,6 +124,7 @@ func (q *Queries) DigestNewIssues(ctx context.Context, arg DigestNewIssuesParams
 
 const digestOpenCount = `-- name: DigestOpenCount :one
 select count(*) from issues where project_id = $1 and status not in ('fixed', 'ignored')
+  and (triage = 'real' or promoted_reason <> '')
 `
 
 func (q *Queries) DigestOpenCount(ctx context.Context, projectID int64) (int64, error) {
@@ -152,7 +154,7 @@ func (q *Queries) DigestPageviews(ctx context.Context, arg DigestPageviewsParams
 const getIssueForAnalysis = `-- name: GetIssueForAnalysis :one
 select i.id, i.project_id, i.kind, i.fingerprint, i.signature, i.title, i.route, i.status,
        i.first_seen_at, i.last_seen_at, i.event_count, i.user_count, i.first_release_id,
-       i.regression_count, i.impact_score,
+       i.regression_count, i.impact_score, i.triage, i.triage_key, i.promoted_reason,
        p.name as project_name, p.target_agent, p.backend, p.key_pages
 from issues i join projects p on p.id = i.project_id
 where i.id = $1
@@ -174,6 +176,9 @@ type GetIssueForAnalysisRow struct {
 	FirstReleaseID  pgtype.Text
 	RegressionCount int32
 	ImpactScore     pgtype.Numeric
+	Triage          string
+	TriageKey       string
+	PromotedReason  string
 	ProjectName     string
 	TargetAgent     string
 	Backend         string
@@ -199,6 +204,9 @@ func (q *Queries) GetIssueForAnalysis(ctx context.Context, id int64) (GetIssueFo
 		&i.FirstReleaseID,
 		&i.RegressionCount,
 		&i.ImpactScore,
+		&i.Triage,
+		&i.TriageKey,
+		&i.PromotedReason,
 		&i.ProjectName,
 		&i.TargetAgent,
 		&i.Backend,

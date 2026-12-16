@@ -34,7 +34,7 @@ type GroupEventWorker struct {
 }
 
 func (w *GroupEventWorker) Work(ctx context.Context, job *river.Job[jobargs.GroupEvent]) error {
-	res, err := grouping.GroupEvent(ctx, w.Pool, job.Args.EventID, job.Args.ReceivedAt, time.Now())
+	res, err := grouping.GroupEvent(ctx, w.Pool, job.Args.EventID, job.Args.ReceivedAt, time.Now(), ai.Triage)
 	if err != nil {
 		return err
 	}
@@ -318,6 +318,8 @@ func NewClientWith(d Deps) (*river.Client[pgx.Tx], error) {
 	river.AddWorker(workers, &PerfWorker{Pool: d.Pool, Log: d.Log})
 	river.AddWorker(workers, &RollupWorker{Pool: d.Pool})
 	river.AddWorker(workers, &RollupTodayWorker{Pool: d.Pool})
+	river.AddWorker(workers, &TriageBackfillWorker{Pool: d.Pool, Log: d.Log})
+	river.AddWorker(workers, &TriageSweepWorker{Pool: d.Pool, Notifier: d.Notifier, Log: d.Log})
 
 	cfg := &river.Config{Workers: workers, Logger: d.Log.With("component", "river")}
 	if d.RunWorkers {
@@ -349,6 +351,12 @@ func NewClientWith(d Deps) (*river.Client[pgx.Tx], error) {
 				&river.PeriodicJobOpts{RunOnStart: true}),
 			river.NewPeriodicJob(river.PeriodicInterval(time.Hour),
 				func() (river.JobArgs, *river.InsertOpts) { return jobargs.PerfCheck{}, nil },
+				nil),
+			river.NewPeriodicJob(river.PeriodicInterval(time.Hour),
+				func() (river.JobArgs, *river.InsertOpts) { return jobargs.TriageBackfill{}, nil },
+				&river.PeriodicJobOpts{RunOnStart: true}),
+			river.NewPeriodicJob(river.PeriodicInterval(10*time.Minute),
+				func() (river.JobArgs, *river.InsertOpts) { return jobargs.TriageSweep{}, nil },
 				nil),
 		}
 	}

@@ -28,11 +28,16 @@ update projects set backend = @backend where id = @id and backend = 'unknown';
 -- name: FirstIssueID :one
 -- Errors only: a slowdown isn't the "first issue caught" moment of setup.
 select coalesce((select i.id from issues i where i.project_id = $1 and i.kind <> 'perf'
-  order by i.impact_score desc, i.last_seen_at desc limit 1), 0)::bigint;
+  and (i.triage = 'real' or i.promoted_reason <> '') order by i.impact_score desc, i.last_seen_at desc limit 1), 0)::bigint;
 
 -- name: IssueRank :one
--- 1 for the project first issue, 2 for the second, ...
-select count(*)::bigint from issues where project_id = @project_id and id <= @id;
+-- 1 for the project's first real issue, 2 for the second, ...
+--
+-- Expected errors are not counted, so a project whose first arrivals are
+-- wrong passwords still has all of its early-explain slots left for its
+-- first actual bug.
+select count(*)::bigint from issues where project_id = @project_id and id <= @id
+  and (triage = 'real' or promoted_reason <> '');
 
 -- name: ProjectsForSetupNudge :many
 -- Apps added 1 to 14 days ago, with the setup list still shown, that have not

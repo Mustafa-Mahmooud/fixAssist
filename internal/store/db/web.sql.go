@@ -11,6 +11,32 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countIssues = `-- name: CountIssues :one
+select count(*)::bigint from issues
+where project_id = $1
+  and ($2::text = '' or status = $2::text
+       or ($2::text = 'active' and status not in ('fixed', 'ignored')))
+  -- Which class this tab shows. 'real' is every tab but Expected, and a
+  -- promoted issue counts as real, so it appears in exactly one place.
+  and ($3::text = ''
+       or ($3::text = 'real' and (triage = 'real' or promoted_reason <> ''))
+       or ($3::text = 'expected' and triage <> 'real' and promoted_reason = ''))
+`
+
+type CountIssuesParams struct {
+	ProjectID int64
+	Status    string
+	Shown     string
+}
+
+// The issues ListIssues pages through.
+func (q *Queries) CountIssues(ctx context.Context, arg CountIssuesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countIssues, arg.ProjectID, arg.Status, arg.Shown)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countRecentLoginTokens = `-- name: CountRecentLoginTokens :one
 
 select count(*) from login_tokens where lower(email) = lower($1) and created_at > $2
@@ -152,7 +178,7 @@ func (q *Queries) FirstOrgForUser(ctx context.Context, userID int64) (FirstOrgFo
 }
 
 const getIssue = `-- name: GetIssue :one
-select id, project_id, fingerprint, kind, signature, title, route, status, first_seen_at, last_seen_at, event_count, user_count, first_release_id, last_release_id, fixed_at, fixed_release_id, regressed_at, regression_count, impact_score, explained_at, watch_since, verify_release_id, probably_fixed_at, agent_deferred_until from issues where id = $1 and project_id = $2
+select id, project_id, fingerprint, kind, signature, title, route, status, first_seen_at, last_seen_at, event_count, user_count, first_release_id, last_release_id, fixed_at, fixed_release_id, regressed_at, regression_count, impact_score, explained_at, watch_since, verify_release_id, probably_fixed_at, agent_deferred_until, triage, triage_key, triage_at, triage_pinned, promoted_reason, promoted_at, promoted_events, promoted_baseline from issues where id = $1 and project_id = $2
 `
 
 type GetIssueParams struct {
@@ -188,6 +214,14 @@ func (q *Queries) GetIssue(ctx context.Context, arg GetIssueParams) (Issue, erro
 		&i.VerifyReleaseID,
 		&i.ProbablyFixedAt,
 		&i.AgentDeferredUntil,
+		&i.Triage,
+		&i.TriageKey,
+		&i.TriageAt,
+		&i.TriagePinned,
+		&i.PromotedReason,
+		&i.PromotedAt,
+		&i.PromotedEvents,
+		&i.PromotedBaseline,
 	)
 	return i, err
 }
@@ -411,18 +445,26 @@ func (q *Queries) LinkGitHub(ctx context.Context, arg LinkGitHubParams) (int64, 
 
 const listIssues = `-- name: ListIssues :many
 select id, kind, title, route, status, first_seen_at, last_seen_at, event_count, user_count,
-       impact_score, last_release_id, regression_count
+       impact_score, last_release_id, regression_count, triage, promoted_reason
 from issues
 where project_id = $1
   and ($2::text = '' or status = $2::text
        or ($2::text = 'active' and status not in ('fixed', 'ignored')))
-order by impact_score desc, last_seen_at desc
-limit 200
+  -- Which class this tab shows. 'real' is every tab but Expected, and a
+  -- promoted issue counts as real, so it appears in exactly one place.
+  and ($3::text = ''
+       or ($3::text = 'real' and (triage = 'real' or promoted_reason <> ''))
+       or ($3::text = 'expected' and triage <> 'real' and promoted_reason = ''))
+order by impact_score desc, last_seen_at desc, id desc
+limit $5 offset $4
 `
 
 type ListIssuesParams struct {
 	ProjectID int64
 	Status    string
+	Shown     string
+	Off       int32
+	Lim       int32
 }
 
 type ListIssuesRow struct {
@@ -438,10 +480,18 @@ type ListIssuesRow struct {
 	ImpactScore     pgtype.Numeric
 	LastReleaseID   pgtype.Text
 	RegressionCount int32
+	Triage          string
+	PromotedReason  string
 }
 
 func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]ListIssuesRow, error) {
-	rows, err := q.db.Query(ctx, listIssues, arg.ProjectID, arg.Status)
+	rows, err := q.db.Query(ctx, listIssues,
+		arg.ProjectID,
+		arg.Status,
+		arg.Shown,
+		arg.Off,
+		arg.Lim,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -462,6 +512,8 @@ func (q *Queries) ListIssues(ctx context.Context, arg ListIssuesParams) ([]ListI
 			&i.ImpactScore,
 			&i.LastReleaseID,
 			&i.RegressionCount,
+			&i.Triage,
+			&i.PromotedReason,
 		); err != nil {
 			return nil, err
 		}
@@ -479,11 +531,13 @@ select p.id, p.name, p.target_agent, p.backend, p.created_at,
        coalesce((select k.public_key from project_keys k
                  where k.project_id = p.id and k.revoked_at is null
                  order by k.created_at desc limit 1), '')::text as public_key,
-       (select count(*) from issues i where i.project_id = p.id and i.status not in ('fixed', 'ignored'))::bigint as open_issues,
+       (select count(*) from issues i where i.project_id = p.id and i.status not in ('fixed', 'ignored')
+        and (i.triage = 'real' or i.promoted_reason <> ''))::bigint as open_issues,
        -- For the "N days with no new errors" milestone: when the latest issue
        -- first appeared (else when the app was added), and whether it had
        -- visitors in the last day (a quiet app with no traffic isn't a win).
-       coalesce((select max(i.first_seen_at) from issues i where i.project_id = p.id), p.created_at)::timestamptz as calm_since,
+       coalesce((select max(i.first_seen_at) from issues i where i.project_id = p.id
+                 and (i.triage = 'real' or i.promoted_reason <> '')), p.created_at)::timestamptz as calm_since,
        exists(select 1 from pageviews v where v.project_id = p.id and v.ts > now() - interval '1 day') as visited_today
 from projects p where p.org_id = $1 order by p.id
 `
@@ -574,7 +628,8 @@ select
   exists (select 1 from events e where e.project_id = p.id and e.kind = 'server')::boolean as server_errors,
   exists (select 1 from project_github g where g.project_id = p.id and g.repo_full_name is not null)::boolean as code_connected,
   exists (select 1 from agent_tokens t where t.project_id = p.id and t.revoked_at is null)::boolean as agent_connected,
-  coalesce((select i.id from issues i where i.project_id = p.id and i.kind <> 'perf' order by i.impact_score desc, i.last_seen_at desc limit 1), 0)::bigint as first_issue_id
+  coalesce((select i.id from issues i where i.project_id = p.id and i.kind <> 'perf'
+            and (i.triage = 'real' or i.promoted_reason <> '') order by i.impact_score desc, i.last_seen_at desc limit 1), 0)::bigint as first_issue_id
 from projects p where p.id = $1
 `
 

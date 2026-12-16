@@ -419,6 +419,14 @@ type Issue struct {
 	VerifyReleaseID    pgtype.Text
 	ProbablyFixedAt    pgtype.Timestamptz
 	AgentDeferredUntil pgtype.Timestamptz
+	Triage             string
+	TriageKey          string
+	TriageAt           pgtype.Timestamptz
+	TriagePinned       bool
+	PromotedReason     string
+	PromotedAt         pgtype.Timestamptz
+	PromotedEvents     int32
+	PromotedBaseline   pgtype.Numeric
 }
 
 type IssueHourly struct {

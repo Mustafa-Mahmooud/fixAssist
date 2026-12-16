@@ -287,6 +287,7 @@ where p.autofix_enabled
        or (p.autofix_rule = 'agent' and (p.agent_daemon_at is null or p.agent_daemon_at <= $1)))
   and ($2::bigint is null or i.id = $2::bigint)
   and i.kind <> 'perf'
+  and (i.triage = 'real' or i.promoted_reason <> '')
   and i.status in ('explained', 'open')
   and i.last_seen_at > $3
   and i.impact_score >= p.autofix_impact_min

@@ -322,15 +322,32 @@ func (a *App) autofixSetup(r *http.Request, projectID int64) (map[string]any, er
 	if err != nil {
 		return nil, err
 	}
-	actions, err := q.RecentAgentActions(ctx, projectID)
+	// The agent's activity grows every day it runs: each list pages in the
+	// database, with its own pager (all anchored at "Your agent").
+	nActions, err := q.CountRecentAgentActions(ctx, projectID)
 	if err != nil {
 		return nil, err
 	}
-	questions, err := q.AgentQuestions(ctx, projectID)
+	actionsPg := pageOf(r, "actions", int(nActions), AgentPerPage, "agent", true)
+	actions, err := q.RecentAgentActions(ctx, db.RecentAgentActionsParams{ProjectID: projectID, Lim: actionsPg.Limit(), Off: actionsPg.Off()})
 	if err != nil {
 		return nil, err
 	}
-	sessions, err := q.RecentAgentSessions(ctx, projectID)
+	nQuestions, err := q.CountAgentQuestions(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	questionsPg := pageOf(r, "questions", int(nQuestions), AgentPerPage, "agent", true)
+	questions, err := q.AgentQuestions(ctx, db.AgentQuestionsParams{ProjectID: projectID, Lim: questionsPg.Limit(), Off: questionsPg.Off()})
+	if err != nil {
+		return nil, err
+	}
+	nSessions, err := q.CountAgentSessions(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	sessionsPg := pageOf(r, "looks", int(nSessions), SessionsPerPage, "agent", true)
+	sessions, err := q.RecentAgentSessions(ctx, db.RecentAgentSessionsParams{ProjectID: projectID, Lim: sessionsPg.Limit(), Off: sessionsPg.Off()})
 	if err != nil {
 		return nil, err
 	}
@@ -338,10 +355,12 @@ func (a *App) autofixSetup(r *http.Request, projectID int64) (map[string]any, er
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"Enabled": set.AutofixEnabled, "Rule": set.AutofixRule, "ImpactMin": set.AutofixImpactMin, "Branch": set.AutofixBranch, "AutoUpdate": set.AutofixAutoupdate, "Latest": daemonver.Version, "OldDaemon": oldDaemon(rows), "Daemons": daemons, "Online": online,
+	daemons, daemonsPg := pageSlice(r, "computers", daemons, SummaryPerPage, "autofix", false)
+	return map[string]any{"Enabled": set.AutofixEnabled, "Rule": set.AutofixRule, "ImpactMin": set.AutofixImpactMin, "Branch": set.AutofixBranch, "AutoUpdate": set.AutofixAutoupdate, "Latest": daemonver.Version, "OldDaemon": oldDaemon(rows), "Daemons": daemons, "DaemonsPager": daemonsPg, "Online": online,
 		"Runs": runs, "RunsPager": pg, "Downloads": DownloadFiles,
 		"SupervisorOnline": autofix.SupervisorOnline(set, time.Now()), "SupervisorDaemon": SupervisorDaemon,
 		"AgentActions": actions, "Questions": questions, "AgentSessions": sessions,
+		"ActionsPager": actionsPg, "QuestionsPager": questionsPg, "SessionsPager": sessionsPg,
 		"RiskyPaths": strings.Join(set.AutofixRiskyPaths, "\n"), "AgentCanMerge": set.AgentCanMerge, "Autonomy": autonomy}, nil
 }
 

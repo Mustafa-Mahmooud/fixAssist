@@ -356,6 +356,7 @@ func (q *Queries) ListInsights(ctx context.Context, arg ListInsightsParams) ([]L
 const openIssuesForOverlay = `-- name: OpenIssuesForOverlay :many
 select id, title, route, user_count, signature
 from issues where project_id = $1 and status not in ('fixed', 'ignored')
+  and (triage = 'real' or promoted_reason <> '')
 order by impact_score desc limit 200
 `
 
@@ -496,7 +497,7 @@ func (q *Queries) SetInsightOutcome(ctx context.Context, arg SetInsightOutcomePa
 const topClicks = `-- name: TopClicks :many
 select route, label, coalesce(sum(clicks), 0)::bigint as clicks, coalesce(sum(visitors), 0)::bigint as visitors
 from daily_click_stats where project_id = $1 and day between $2 and $3
-group by route, label order by clicks desc limit 15
+group by route, label order by clicks desc limit 500
 `
 
 type TopClicksParams struct {
@@ -540,7 +541,7 @@ func (q *Queries) TopClicks(ctx context.Context, arg TopClicksParams) ([]TopClic
 const topDimension = `-- name: TopDimension :many
 select value, coalesce(sum(sessions), 0)::bigint as sessions
 from daily_dimension_stats where project_id = $1 and dimension = $2 and day between $3 and $4
-group by value order by sessions desc limit 10
+group by value order by sessions desc limit 500
 `
 
 type TopDimensionParams struct {
@@ -583,7 +584,7 @@ func (q *Queries) TopDimension(ctx context.Context, arg TopDimensionParams) ([]T
 const topEvents = `-- name: TopEvents :many
 select name, coalesce(sum(events), 0)::bigint as events, coalesce(sum(visitors), 0)::bigint as visitors
 from daily_event_stats where project_id = $1 and day between $2 and $3
-group by name order by events desc limit 15
+group by name order by events desc limit 500
 `
 
 type TopEventsParams struct {
@@ -626,9 +627,10 @@ select s.route,
        coalesce(sum(s.sessions) filter (where s.device = 'mobile'), 0)::bigint as mobile_sessions,
        coalesce(sum(s.exits) filter (where s.device = 'mobile'), 0)::bigint as mobile_exits,
        (select count(*) from issues i where i.project_id = s.project_id and i.route = s.route
-          and i.status not in ('fixed', 'ignored'))::bigint as open_issues
+          and i.status not in ('fixed', 'ignored')
+          and (i.triage = 'real' or i.promoted_reason <> ''))::bigint as open_issues
 from daily_page_stats s where s.project_id = $1 and s.day between $2 and $3
-group by s.project_id, s.route order by views desc limit 30
+group by s.project_id, s.route order by views desc limit 1000
 `
 
 type TopPagesParams struct {
@@ -683,7 +685,7 @@ const topSources = `-- name: TopSources :many
 select source, coalesce(sum(sessions), 0)::bigint as sessions, coalesce(sum(visitors), 0)::bigint as visitors,
        coalesce(sum(signups), 0)::bigint as signups
 from daily_source_stats where project_id = $1 and day between $2 and $3
-group by source order by sessions desc limit 10
+group by source order by sessions desc limit 500
 `
 
 type TopSourcesParams struct {

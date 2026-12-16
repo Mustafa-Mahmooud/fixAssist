@@ -103,9 +103,13 @@ func (a *App) overviewPage(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	sources, sourcesPg := pageSlice(r, "sources", sources, SummaryPerPage, "sources", false)
+	devices, devicesPg := pageSlice(r, "devices", devices, SummaryPerPage, "devices", false)
+	countries, countriesPg := pageSlice(r, "countries", countries, SummaryPerPage, "countries", false)
 	a.render(w, 200, "overview", page{Title: "Overview", Session: sessionFrom(r), Data: map[string]any{
 		"Project": p, "Range": rng, "Totals": tot, "Conversion": percent(tot.Signups, tot.Visitors),
 		"Chart": dayChart(rng, daily), "Sources": sources, "Devices": devices, "Countries": countries,
+		"SourcesPager": sourcesPg, "DevicesPager": devicesPg, "CountriesPager": countriesPg,
 	}})
 }
 
@@ -141,7 +145,11 @@ func (a *App) pagesPage(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, err)
 		return
 	}
+	rows, rowsPg := pageSlice(r, "page", rows, RowsPerPage, "pages-table", false)
+	clicks, clicksPg := pageSlice(r, "clicks", clicks, SummaryPerPage, "clicks", false)
+	events, eventsPg := pageSlice(r, "events", events, SummaryPerPage, "events", false)
 	a.render(w, 200, "pages", page{Title: "Pages", Session: sessionFrom(r), Data: map[string]any{
 		"Project": p, "Range": rng, "Pages": rows, "Clicks": clicks, "Events": events,
+		"PagesPager": rowsPg, "ClicksPager": clicksPg, "EventsPager": eventsPg,
 	}})
 }
